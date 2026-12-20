@@ -1801,3 +1801,104 @@ function setupDifficultyButtons() {
 
 setupDifficultyButtons();
 showScreen(homeScreen);
+
+/* =========================================================
+   CHESS2 — BOARD TABS AND RESIGNATION
+   ========================================================= */
+
+const boardTab = document.getElementById("boardTab");
+const historyTab = document.getElementById("historyTab");
+const resignTab = document.getElementById("resignTab");
+const historyPanel = document.getElementById("historyPanel");
+
+const resignModal = document.getElementById("resignModal");
+const cancelResign = document.getElementById("cancelResign");
+const confirmResign = document.getElementById("confirmResign");
+
+function setGameTab(tab) {
+    if (!boardTab || !historyTab || !resignTab) return;
+
+    boardTab.classList.toggle("active", tab === "board");
+    historyTab.classList.toggle("active", tab === "history");
+
+    if (historyPanel) {
+        historyPanel.classList.toggle("hidden", tab !== "history");
+    }
+}
+
+if (boardTab) {
+    boardTab.addEventListener("click", () => {
+        setGameTab("board");
+    });
+}
+
+if (historyTab) {
+    historyTab.addEventListener("click", () => {
+        setGameTab("history");
+
+        if (moveHistory) {
+            moveHistory.scrollTop = moveHistory.scrollHeight;
+        }
+    });
+}
+
+if (resignTab) {
+    resignTab.addEventListener("click", () => {
+        if (gameOver) return;
+
+        resignModal.classList.remove("hidden");
+        resignModal.style.display = "flex";
+    });
+}
+
+if (cancelResign) {
+    cancelResign.addEventListener("click", () => {
+        resignModal.classList.add("hidden");
+        resignModal.style.display = "none";
+    });
+}
+
+if (confirmResign) {
+    confirmResign.addEventListener("click", () => {
+        resignModal.classList.add("hidden");
+        resignModal.style.display = "none";
+
+        if (gameOver) return;
+
+        const winner = opponent(currentTurn);
+
+        endGame(
+            winner,
+            `${currentTurn === "w" ? "White" : "Black"} resigned.`
+        );
+    });
+}
+
+// Start every new game on the Board tab.
+const originalStartGame = startGame;
+
+startGame = function(mode, difficulty = null) {
+    originalStartGame(mode, difficulty);
+    setGameTab("board");
+
+    if (resignModal) {
+        resignModal.classList.add("hidden");
+        resignModal.style.display = "none";
+    }
+};
+
+// Keep the board tab selected when returning to the menu.
+if (leaveGameButton) {
+    leaveGameButton.addEventListener("click", () => {
+        setGameTab("board");
+    });
+}
+
+if (homeButton) {
+    homeButton.addEventListener("click", () => {
+        setGameTab("board");
+    });
+}
+
+setGameTab("board");
+
