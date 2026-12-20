@@ -608,3 +608,141 @@ button {
     font-size: min(8vh, 42px);
   }
 }
+/* =========================================
+   CHESS2 SPECIAL PIECE DESIGNS
+   ========================================= */
+
+.piece-wrapper {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+
+.piece {
+    position: relative;
+    z-index: 1;
+    line-height: 1;
+    font-size: inherit;
+    pointer-events: none;
+}
+
+.piece-wrapper.white-piece {
+    color: #fff;
+    text-shadow: 0 2px 3px #333, 0 0 2px #333;
+}
+
+.piece-wrapper.black-piece {
+    color: #20242b;
+    text-shadow: 0 1px 2px #fff;
+}
+
+/* DRAGON */
+
+.piece-dragon {
+    font-family: Arial, sans-serif;
+    font-size: 0.85em;
+    text-shadow: none !important;
+}
+
+/* SPECIAL ACCESSORIES */
+
+.piece-accessory {
+    position: absolute;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: Arial, sans-serif;
+    pointer-events: none;
+    text-shadow: none;
+}
+
+/* SNIPER RIFLE */
+
+.accessory-sniper {
+    width: 65%;
+    height: 5px;
+    right: 2%;
+    top: 47%;
+    background: #343434;
+    border-radius: 3px;
+    transform: rotate(-35deg);
+    box-shadow: 0 1px 2px #111;
+}
+
+.accessory-sniper::before {
+    content: "";
+    position: absolute;
+    width: 28%;
+    height: 9px;
+    left: 10%;
+    bottom: 0;
+    background: #343434;
+    border-radius: 2px;
+    transform: rotate(25deg);
+}
+
+.accessory-sniper::after {
+    content: "";
+    position: absolute;
+    width: 5px;
+    height: 9px;
+    right: -2px;
+    top: -2px;
+    background: #343434;
+}
+
+/* CHAIN KNIGHT */
+
+.accessory-chain {
+    font-size: 0.38em;
+    right: 0;
+    bottom: 5%;
+    transform: rotate(-20deg);
+    filter: drop-shadow(0 1px 1px #222);
+}
+
+/* MUSCULAR TANK */
+
+.accessory-tank {
+    font-size: 0.35em;
+    right: 0;
+    top: 2%;
+    transform: rotate(15deg);
+}
+
+/* MODIFIED QUEEN WITH KNIGHT ON TOP */
+
+.accessory-queen {
+    font-size: 0.34em;
+    top: -4%;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 4;
+    color: inherit;
+    text-shadow: 0 1px 2px #222;
+}
+
+/* MAKE THE DESIGNS FIT SMALL MOBILE SQUARES */
+
+@media (max-width: 480px) {
+    .piece-wrapper {
+        transform: scale(.96);
+    }
+
+    .accessory-chain {
+        font-size: .34em;
+    }
+
+    .accessory-tank {
+        font-size: .32em;
+    }
+
+    .accessory-queen {
+        font-size: .31em;
+    }
+}
