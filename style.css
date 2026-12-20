@@ -15,12 +15,19 @@
   --dark-square: #769656;
 }
 
+html {
+  width: 100%;
+  min-height: 100%;
+}
+
 body {
   margin: 0;
   min-height: 100vh;
+  width: 100%;
   background: var(--background);
   color: var(--text);
   font-family: Arial, sans-serif;
+  overflow-x: hidden;
 }
 
 button {
@@ -69,6 +76,7 @@ button {
 .screen {
   width: min(1250px, 95%);
   margin: 30px auto;
+  flex-direction: column;
 }
 
 .hidden {
@@ -225,6 +233,7 @@ button {
   justify-content: center;
   gap: 25px;
   align-items: start;
+  width: 100%;
 }
 
 .board-column {
@@ -248,7 +257,8 @@ button {
 
 .board {
   width: 100%;
-  aspect-ratio: 1;
+  max-width: 680px;
+  aspect-ratio: 1 / 1;
   display: grid;
   grid-template-columns: repeat(8, minmax(0, 1fr));
   grid-template-rows: repeat(8, minmax(0, 1fr));
@@ -256,6 +266,7 @@ button {
   overflow: hidden;
   user-select: none;
   box-shadow: 0 5px 20px rgba(0, 0, 0, .3);
+  touch-action: manipulation;
 }
 
 .square {
@@ -282,8 +293,15 @@ button {
   box-shadow: inset 0 0 0 5px #f5ec45;
 }
 
-.square.legal {
+/* Legal move highlights */
+
+.square.legal,
+.square.legal-move {
   box-shadow: inset 0 0 0 4px rgba(255, 255, 255, .5);
+}
+
+.square.capture-move {
+  box-shadow: inset 0 0 0 4px rgba(210, 65, 65, .8);
 }
 
 .square.last-move {
@@ -313,6 +331,22 @@ button {
   text-shadow: 0 1px 2px #fff;
 }
 
+.cooldown-indicator {
+  position: absolute;
+  right: 3px;
+  bottom: 2px;
+  font-size: 12px;
+  font-weight: bold;
+  color: white;
+  background: #222;
+  border-radius: 50%;
+  width: 19px;
+  height: 19px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 /* SIDE PANEL */
 
 .game-panel {
@@ -320,6 +354,7 @@ button {
   gap: 13px;
   position: sticky;
   top: 15px;
+  min-width: 0;
 }
 
 .panel-card {
@@ -411,13 +446,24 @@ button {
   border-radius: 8px;
 }
 
-/* TABLET AND MOBILE */
+/* TABLET */
 
 @media (max-width: 850px) {
   .game-layout {
     grid-template-columns: minmax(0, 1fr);
+    width: 100%;
     max-width: 680px;
     margin: auto;
+    gap: 16px;
+  }
+
+  .board-column {
+    width: 100%;
+  }
+
+  .board {
+    width: 100%;
+    max-width: none;
   }
 
   .game-panel {
@@ -438,6 +484,8 @@ button {
   }
 }
 
+/* MOBILE */
+
 @media (max-width: 480px) {
   .topbar {
     height: 55px;
@@ -455,11 +503,11 @@ button {
 
   .screen {
     width: 96%;
-    margin: 18px auto;
+    margin: 14px auto;
   }
 
   .game-heading {
-    margin-bottom: 12px;
+    margin-bottom: 10px;
   }
 
   .game-heading h2 {
@@ -467,7 +515,19 @@ button {
   }
 
   .game-layout {
+    width: 100%;
+    max-width: none;
     gap: 12px;
+  }
+
+  .board-column {
+    width: 100%;
+  }
+
+  .board {
+    width: 100%;
+    max-width: none;
+    aspect-ratio: 1 / 1;
   }
 
   .player-label {
@@ -477,15 +537,20 @@ button {
   }
 
   .square {
-    font-size: clamp(20px, 9vw, 42px);
+    font-size: clamp(20px, 10vw, 46px);
   }
 
   .game-panel {
     grid-template-columns: 1fr;
+    position: static;
   }
 
   #newGameButton {
     grid-column: auto;
+  }
+
+  #moveHistory {
+    max-height: 180px;
   }
 
   .hero {
