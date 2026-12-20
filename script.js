@@ -2,7 +2,7 @@
 "use strict";
 
 /* =========================================================
-   CHESS2 — COMPLETE GAME SCRIPT
+   CHESS2 — COMPLETE INTEGRATED GAME SCRIPT
    ========================================================= */
 
 const boardElement = document.getElementById("board");
@@ -39,11 +39,11 @@ const messageClose = document.getElementById("messageClose");
 /* -------------------- GAME SETTINGS -------------------- */
 
 const DIFFICULTIES = [
-    { name: "Beginner", rating: 250, depth: 1 },
-    { name: "Wannabe", rating: 450, depth: 1 },
-    { name: "Intermediate", rating: 750, depth: 2 },
-    { name: "Pro", rating: 1500, depth: 2 },
-    { name: "Grandmaster", rating: 2500, depth: 3 }
+    { name: "Beginner", rating: 250, depth: 1, randomness: 100 },
+    { name: "Wannabe", rating: 450, depth: 1, randomness: 55 },
+    { name: "Intermediate", rating: 750, depth: 2, randomness: 25 },
+    { name: "Pro", rating: 1500, depth: 2, randomness: 8 },
+    { name: "Grandmaster", rating: 2500, depth: 3, randomness: 2 }
 ];
 
 const PROMOTION_TYPES = [
@@ -117,7 +117,6 @@ let aiDifficulty = DIFFICULTIES[0];
 let gameOver = false;
 let pendingPromotion = null;
 let chainContinuation = null;
-let moveNumber = 1;
 let history = [];
 let playerRating = 1000;
 let aiThinking = false;
@@ -135,14 +134,6 @@ function inside(row, col) {
 
 function cloneBoard(source) {
     return source.map(piece => piece ? { ...piece } : null);
-}
-
-function cloneState(source) {
-    return {
-        board: cloneBoard(source.board),
-        turn: source.turn,
-        gameOver: source.gameOver
-    };
 }
 
 function pieceAt(source, row, col) {
@@ -165,16 +156,20 @@ function makePiece(type, color) {
 
 function getKing(source, color) {
     for (let i = 0; i < 64; i++) {
-        const p = source[i];
-        if (p && p.color === color && p.type === "KING") {
+        const piece = source[i];
+
+        if (piece && piece.color === color && piece.type === "KING") {
             return i;
         }
     }
+
     return -1;
 }
 
 function countPieces(source, color) {
-    return source.filter(p => p && p.color === color).length;
+    return source.filter(
+        piece => piece && piece.color === color
+    ).length;
 }
 
 function showMessage(title, body) {
@@ -191,6 +186,7 @@ function showMessage(title, body) {
 
 function hideMessage() {
     if (!messageModal) return;
+
     messageModal.classList.add("hidden");
     messageModal.style.display = "none";
 }
@@ -222,7 +218,34 @@ function createStartingBoard() {
     return result;
 }
 
-/* -------------------- ATTACK GENERATION -------------------- */
+/* -------------------- MOVEMENT DIRECTIONS -------------------- */
+
+const ROOK_DIRS = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1]
+];
+
+const BISHOP_DIRS = [
+    [1, 1],
+    [1, -1],
+    [-1, 1],
+    [-1, -1]
+];
+
+const KNIGHT_DIRS = [
+    [2, 1],
+    [2, -1],
+    [-2, 1],
+    [-2, -1],
+    [1, 2],
+    [1, -2],
+    [-1, 2],
+    [-1, -2]
+];
+
+/* -------------------- MOVE GENERATION -------------------- */
 
 function addRayMoves(source, index, directions, moves, attacksOnly = false) {
     const row = Math.floor(index / 8);
@@ -236,23 +259,14 @@ function addRayMoves(source, index, directions, moves, attacksOnly = false) {
         while (inside(r, c)) {
             const target = pieceAt(source, r, c);
 
-            if (!attacksOnly) {
-                if (!target) {
-                    moves.push({ from: index, to: r * 8 + c });
-                } else {
-                    if (target.color !== piece.color) {
-                        moves.push({ from: index, to: r * 8 + c });
-                    }
-                    break;
-                }
-            } else {
-                if (target) {
-                    if (target.color !== piece.color) {
-                        moves.push({ from: index, to: r * 8 + c });
-                    }
-                    break;
-                }
+            if (!target) {
                 moves.push({ from: index, to: r * 8 + c });
+            } else {
+                if (target.color !== piece.color) {
+                    moves.push({ from: index, to: r * 8 + c });
+                }
+
+                break;
             }
 
             r += dr;
@@ -261,46 +275,35 @@ function addRayMoves(source, index, directions, moves, attacksOnly = false) {
     }
 }
 
-const ROOK_DIRS = [
-    [1, 0], [-1, 0], [0, 1], [0, -1]
-];
-
-const BISHOP_DIRS = [
-    [1, 1], [1, -1], [-1, 1], [-1, -1]
-];
-
-const KNIGHT_DIRS = [
-    [2, 1], [2, -1], [-2, 1], [-2, -1],
-    [1, 2], [1, -2], [-1, 2], [-1, -2]
-];
-
 function generatePseudoMoves(source, index, options = {}) {
     const attacksOnly = !!options.attacksOnly;
     const piece = source[index];
+
     if (!piece) return [];
 
     const row = Math.floor(index / 8);
     const col = index % 8;
     const moves = [];
 
-    const addStep = (r, c) => {
+    function addStep(r, c) {
         if (!inside(r, c)) return;
+
         const target = pieceAt(source, r, c);
 
-        if (attacksOnly) {
-            if (!target || target.color !== piece.color) {
-                moves.push({ from: index, to: r * 8 + c });
-            }
-        } else if (!target || target.color !== piece.color) {
-            moves.push({ from: index, to: r * 8 + c });
+        if (!target || target.color !== piece.color) {
+            moves.push({
+                from: index,
+                to: r * 8 + c
+            });
         }
-    };
+    }
 
     switch (piece.type) {
         case "PAWN": {
             const direction = piece.color === "w" ? -1 : 1;
             const startRow = piece.color === "w" ? 6 : 1;
 
+            // Pawns attack diagonally only.
             if (attacksOnly) {
                 addStep(row + direction, col - 1);
                 addStep(row + direction, col + 1);
@@ -308,33 +311,55 @@ function generatePseudoMoves(source, index, options = {}) {
             }
 
             const oneRow = row + direction;
-            if (inside(oneRow, col) && !pieceAt(source, oneRow, col)) {
-                moves.push({ from: index, to: oneRow * 8 + col });
+
+            if (
+                inside(oneRow, col) &&
+                !pieceAt(source, oneRow, col)
+            ) {
+                moves.push({
+                    from: index,
+                    to: oneRow * 8 + col
+                });
 
                 const twoRow = row + direction * 2;
-                if (row === startRow && !pieceAt(source, twoRow, col)) {
-                    moves.push({ from: index, to: twoRow * 8 + col });
+
+                if (
+                    row === startRow &&
+                    inside(twoRow, col) &&
+                    !pieceAt(source, twoRow, col)
+                ) {
+                    moves.push({
+                        from: index,
+                        to: twoRow * 8 + col
+                    });
                 }
             }
 
             for (const dc of [-1, 1]) {
                 const r = row + direction;
                 const c = col + dc;
+
                 if (!inside(r, c)) continue;
+
                 const target = pieceAt(source, r, c);
+
                 if (target && target.color !== piece.color) {
-                    moves.push({ from: index, to: r * 8 + c });
+                    moves.push({
+                        from: index,
+                        to: r * 8 + c
+                    });
                 }
             }
+
             break;
         }
 
         case "ROOK":
-            addRayMoves(source, index, ROOK_DIRS, moves, attacksOnly);
+            addRayMoves(source, index, ROOK_DIRS, moves);
             break;
 
         case "BISHOP":
-            addRayMoves(source, index, BISHOP_DIRS, moves, attacksOnly);
+            addRayMoves(source, index, BISHOP_DIRS, moves);
             break;
 
         case "QUEEN":
@@ -342,13 +367,13 @@ function generatePseudoMoves(source, index, options = {}) {
                 source,
                 index,
                 [...ROOK_DIRS, ...BISHOP_DIRS],
-                moves,
-                attacksOnly
+                moves
             );
 
             for (const [dr, dc] of KNIGHT_DIRS) {
                 addStep(row + dr, col + dc);
             }
+
             break;
 
         case "KNIGHT":
@@ -359,23 +384,26 @@ function generatePseudoMoves(source, index, options = {}) {
             break;
 
         case "DRAGON":
-            addRayMoves(source, index, BISHOP_DIRS, moves, attacksOnly);
+            addRayMoves(source, index, BISHOP_DIRS, moves);
+
             for (const [dr, dc] of KNIGHT_DIRS) {
                 addStep(row + dr, col + dc);
             }
             break;
 
         case "SNIPER":
-            addRayMoves(source, index, BISHOP_DIRS, moves, attacksOnly);
+            addRayMoves(source, index, BISHOP_DIRS, moves);
 
             if (!attacksOnly && piece.cooldown <= 0) {
                 for (const [dr, dc] of BISHOP_DIRS) {
                     for (let distance = 5; distance < 8; distance++) {
                         const r = row + dr * distance;
                         const c = col + dc * distance;
+
                         if (!inside(r, c)) break;
 
                         const target = pieceAt(source, r, c);
+
                         if (target && target.color !== piece.color) {
                             moves.push({
                                 from: index,
@@ -386,10 +414,11 @@ function generatePseudoMoves(source, index, options = {}) {
                     }
                 }
             }
+
             break;
 
         case "TANK":
-            addRayMoves(source, index, ROOK_DIRS, moves, attacksOnly);
+            addRayMoves(source, index, ROOK_DIRS, moves);
             break;
 
         case "KING":
@@ -409,7 +438,12 @@ function generatePseudoMoves(source, index, options = {}) {
 
 function tankSmashTargets(source, index) {
     const piece = source[index];
-    if (!piece || piece.type !== "TANK" || piece.cooldown > 0) {
+
+    if (
+        !piece ||
+        piece.type !== "TANK" ||
+        piece.cooldown > 0
+    ) {
         return [];
     }
 
@@ -423,9 +457,11 @@ function tankSmashTargets(source, index) {
 
             const r = row + dr;
             const c = col + dc;
+
             if (!inside(r, c)) continue;
 
             const target = pieceAt(source, r, c);
+
             if (target && target.color !== piece.color) {
                 targets.push(r * 8 + c);
             }
@@ -443,8 +479,10 @@ function isSquareAttacked(source, targetIndex, byColor) {
 
     for (let i = 0; i < 64; i++) {
         const piece = source[i];
+
         if (!piece || piece.color !== byColor) continue;
 
+        // Tank Smash threatens all eight adjacent squares.
         if (piece.type === "TANK" && piece.cooldown <= 0) {
             const tankRow = Math.floor(i / 8);
             const tankCol = i % 8;
@@ -458,14 +496,15 @@ function isSquareAttacked(source, targetIndex, byColor) {
             }
         }
 
-        const moves = generatePseudoMoves(source, i, {
+        const attacks = generatePseudoMoves(source, i, {
             attacksOnly: true
         });
 
-        if (moves.some(move => move.to === targetIndex)) {
+        if (attacks.some(move => move.to === targetIndex)) {
             return true;
         }
 
+        // Sniper's special long-distance diagonal attack.
         if (piece.type === "SNIPER" && piece.cooldown <= 0) {
             const dr = targetRow - Math.floor(i / 8);
             const dc = targetCol - (i % 8);
@@ -484,49 +523,68 @@ function isSquareAttacked(source, targetIndex, byColor) {
 
 function isInCheck(source, color) {
     const kingIndex = getKing(source, color);
+
     if (kingIndex === -1) return false;
-    return isSquareAttacked(source, kingIndex, opponent(color));
+
+    return isSquareAttacked(
+        source,
+        kingIndex,
+        opponent(color)
+    );
 }
 
 /* -------------------- ROYAL SUCCESSION -------------------- */
 
 function performSuccession(source, color) {
+    // A side that already has a King cannot have another succession.
     if (getKing(source, color) !== -1) return false;
 
     const candidates = [];
 
     for (let i = 0; i < 64; i++) {
         const piece = source[i];
-        if (!piece || piece.color !== color) continue;
 
-        const distance = Math.abs(Math.floor(i / 8) - 0) +
-            Math.abs(i % 8 - 0);
+        if (!piece || piece.color !== color) continue;
 
         candidates.push({
             index: i,
-            distance,
             isPawn: piece.type === "PAWN"
         });
     }
 
     if (candidates.length === 0) return false;
 
-    let pawns = candidates.filter(c => c.isPawn);
-    let pool = pawns.length ? pawns : candidates;
+    // Pawns take priority. If there are no Pawns,
+    // any remaining friendly piece can become King.
+    const pawns = candidates.filter(candidate => candidate.isPawn);
+    const pool = pawns.length > 0 ? pawns : candidates;
 
-    const kingRow = color === "w" ? 7 : 0;
-    const kingCol = 4;
+    const originalKingRow = color === "w" ? 7 : 0;
+    const originalKingCol = 4;
 
-    pool = pool.map(c => ({
-        ...c,
-        distance:
-            Math.abs(Math.floor(c.index / 8) - kingRow) +
-            Math.abs(c.index % 8 - kingCol)
-    }));
+    const ranked = pool.map(candidate => {
+        const row = Math.floor(candidate.index / 8);
+        const col = candidate.index % 8;
 
-    const nearestDistance = Math.min(...pool.map(c => c.distance));
-    const nearest = pool.filter(c => c.distance === nearestDistance);
-    const chosen = nearest[Math.floor(Math.random() * nearest.length)];
+        return {
+            ...candidate,
+            distance:
+                Math.abs(row - originalKingRow) +
+                Math.abs(col - originalKingCol)
+        };
+    });
+
+    const nearestDistance = Math.min(
+        ...ranked.map(candidate => candidate.distance)
+    );
+
+    const nearest = ranked.filter(
+        candidate => candidate.distance === nearestDistance
+    );
+
+    const chosen = nearest[
+        Math.floor(Math.random() * nearest.length)
+    ];
 
     source[chosen.index].type = "KING";
     source[chosen.index].cooldown = 0;
@@ -538,7 +596,11 @@ function performSuccession(source, color) {
 
 function decrementCooldowns(source, color) {
     for (const piece of source) {
-        if (piece && piece.color === color && piece.cooldown > 0) {
+        if (
+            piece &&
+            piece.color === color &&
+            piece.cooldown > 0
+        ) {
             piece.cooldown--;
         }
     }
@@ -574,7 +636,11 @@ function applySmash(source, index) {
     const result = cloneBoard(source);
     const tank = result[index];
 
-    if (!tank || tank.type !== "TANK" || tank.cooldown > 0) {
+    if (
+        !tank ||
+        tank.type !== "TANK" ||
+        tank.cooldown > 0
+    ) {
         return result;
     }
 
@@ -582,19 +648,21 @@ function applySmash(source, index) {
 
     for (const targetIndex of targets) {
         const target = result[targetIndex];
-        if (target && target.color !== tank.color) {
-            const capturedColor = target.color;
-            const wasKing = target.type === "KING";
-            result[targetIndex] = null;
 
-            if (wasKing) {
-                performSuccession(result, capturedColor);
-            }
+        if (!target || target.color === tank.color) continue;
+
+        const capturedColor = target.color;
+        const wasKing = target.type === "KING";
+
+        result[targetIndex] = null;
+
+        if (wasKing) {
+            performSuccession(result, capturedColor);
         }
     }
 
+    // finishTurn handles the first cooldown reduction.
     tank.cooldown = 6;
-    decrementCooldowns(result, tank.color);
 
     return result;
 }
@@ -606,14 +674,18 @@ function getLegalMoves(source, color, onlyFrom = null) {
 
     for (let i = 0; i < 64; i++) {
         const piece = source[i];
+
         if (!piece || piece.color !== color) continue;
         if (onlyFrom !== null && onlyFrom !== i) continue;
 
-        const pseudo = generatePseudoMoves(source, i);
+        const pseudoMoves = generatePseudoMoves(source, i);
 
-        for (const move of pseudo) {
+        for (const move of pseudoMoves) {
             const result = applyMove(source, move, false);
 
+            // The moving side's King must be safe after the move.
+            // This also allows a King capture when it genuinely
+            // removes the attack against the moving side's King.
             if (!isInCheck(result, color)) {
                 allMoves.push(move);
             }
@@ -628,19 +700,28 @@ function getLegalSmashes(source, color) {
 
     for (let i = 0; i < 64; i++) {
         const piece = source[i];
-        if (!piece || piece.color !== color || piece.type !== "TANK") {
+
+        if (
+            !piece ||
+            piece.color !== color ||
+            piece.type !== "TANK" ||
+            piece.cooldown > 0
+        ) {
             continue;
         }
 
-        if (piece.cooldown > 0) continue;
-
         const targets = tankSmashTargets(source, i);
+
         if (targets.length === 0) continue;
 
         const result = applySmash(source, i);
 
         if (!isInCheck(result, color)) {
-            actions.push({ type: "smash", index: i, targets });
+            actions.push({
+                type: "smash",
+                index: i,
+                targets
+            });
         }
     }
 
@@ -655,7 +736,12 @@ function promotionRank(color) {
 
 function promotePiece(source, index, type) {
     const piece = source[index];
+
     if (!piece || piece.type !== "PAWN") return;
+
+    if (!PROMOTION_TYPES.includes(type)) {
+        type = "QUEEN";
+    }
 
     piece.type = type;
     piece.cooldown = 0;
@@ -667,15 +753,18 @@ function evaluatePromotionChoice(source, index, color) {
 
     for (const type of PROMOTION_TYPES) {
         const test = cloneBoard(source);
+
         promotePiece(test, index, type);
 
         let score = VALUES[type] || 0;
+
         const moves = generatePseudoMoves(test, index);
 
         score += moves.length * 3;
 
         for (const move of moves) {
             const target = test[move.to];
+
             if (target && target.color !== color) {
                 score += (VALUES[target.type] || 0) * 0.12;
             }
@@ -705,11 +794,14 @@ function showPromotion(index, color) {
 
     for (const type of PROMOTION_TYPES) {
         const button = document.createElement("button");
+
         button.className = "promotion-choice";
         button.textContent = PIECE_NAMES[type];
+
         button.addEventListener("click", () => {
             finishPromotion(type);
         });
+
         promotionChoices.appendChild(button);
     }
 
@@ -721,13 +813,17 @@ function finishPromotion(type) {
     if (!pendingPromotion) return;
 
     const { index, color } = pendingPromotion;
+
     promotePiece(board, index, type);
 
     pendingPromotion = null;
+
     promotionModal.classList.add("hidden");
     promotionModal.style.display = "none";
 
-    addHistory(`${color === "w" ? "White" : "Black"} promoted to ${PIECE_NAMES[type]}.`);
+    addHistory(
+        `${color === "w" ? "White" : "Black"} promoted to ${PIECE_NAMES[type]}.`
+    );
 
     finishTurn();
 }
@@ -737,7 +833,9 @@ function finishPromotion(type) {
 function finishTurn() {
     const previousTurn = currentTurn;
 
+    // Cooldowns decrease once after the owner's turn.
     decrementCooldowns(board, previousTurn);
+
     currentTurn = opponent(currentTurn);
 
     selectedSquare = null;
@@ -747,31 +845,28 @@ function finishTurn() {
     renderBoard();
     updateUI();
 
-    const enemyPieces = countPieces(board, currentTurn);
-
-    if (enemyPieces === 0) {
-        endGame(opponent(currentTurn), "The opposing side has no pieces remaining.");
+    if (countPieces(board, currentTurn) === 0) {
+        endGame(
+            opponent(currentTurn),
+            "The opposing side has no pieces remaining."
+        );
         return;
     }
 
     const moves = getLegalMoves(board, currentTurn);
     const smashes = getLegalSmashes(board, currentTurn);
 
-    if (isInCheck(board, currentTurn) && moves.length === 0 && smashes.length === 0) {
-        const survived = performSuccession(board, currentTurn);
+    // Check is not automatically a loss. The game is based on
+    // capturing every enemy piece, and Kings can be captured.
+    // However, a side with no legal response cannot continue.
+    if (isInCheck(board, currentTurn) &&
+        moves.length === 0 &&
+        smashes.length === 0) {
 
-        if (!survived) {
-            endGame(opponent(currentTurn), "Royal Succession could not take place.");
-            return;
-        }
-
-        addHistory(`${currentTurn === "w" ? "White" : "Black"} activated Royal Succession.`);
-        renderBoard();
-        updateUI();
-    }
-
-    if (countPieces(board, currentTurn) === 0) {
-        endGame(opponent(currentTurn), "All opposing pieces have been captured.");
+        endGame(
+            opponent(currentTurn),
+            "The King is under attack and no legal move can protect it."
+        );
         return;
     }
 
@@ -780,12 +875,18 @@ function finishTurn() {
     }
 }
 
+/* -------------------- HISTORY -------------------- */
+
 function addHistory(message) {
     history.push(message);
+
     if (moveHistory) {
         moveHistory.innerHTML = history
-            .map(item => `<div class="history-item">${escapeHTML(item)}</div>`)
+            .map(item =>
+                `<div class="history-item">${escapeHTML(item)}</div>`
+            )
             .join("");
+
         moveHistory.scrollTop = moveHistory.scrollHeight;
     }
 }
@@ -800,12 +901,18 @@ function escapeHTML(value) {
     })[character]);
 }
 
+/* -------------------- GAME END -------------------- */
+
 function endGame(winner, reason) {
+    if (gameOver) return;
+
     gameOver = true;
+    aiThinking = false;
 
     const winnerName = winner === "w" ? "White" : "Black";
 
     statusText.textContent = `${winnerName} wins!`;
+
     showMessage(`${winnerName} wins!`, reason);
 
     if (gameMode === "ai") {
@@ -816,7 +923,13 @@ function endGame(winner, reason) {
 /* -------------------- RATING -------------------- */
 
 function updatePlayerRating(playerWon) {
-    const expected = 1 / (1 + Math.pow(10, (aiDifficulty.rating - playerRating) / 400));
+    const expected = 1 / (
+        1 + Math.pow(
+            10,
+            (aiDifficulty.rating - playerRating) / 400
+        )
+    );
+
     const actual = playerWon ? 1 : 0;
 
     playerRating = Math.round(
@@ -830,28 +943,44 @@ function updatePlayerRating(playerWon) {
 
 function selectSquare(index) {
     if (gameOver || aiThinking) return;
-    if (gameMode === "ai" && currentTurn === "b") return;
+
+    if (gameMode === "ai" && currentTurn === "b") {
+        return;
+    }
 
     const piece = board[index];
 
     if (chainContinuation !== null) {
         if (piece && piece.color === currentTurn) {
             selectedSquare = index;
-            legalMoves = getLegalMoves(board, currentTurn, index)
-                .filter(move => board[move.to]);
+
+            legalMoves = getLegalMoves(
+                board,
+                currentTurn,
+                index
+            ).filter(move => board[move.to]);
+
             renderBoard();
         } else {
             attemptMove(index);
         }
+
         return;
     }
 
     if (selectedSquare === null) {
         if (piece && piece.color === currentTurn) {
             selectedSquare = index;
-            legalMoves = getLegalMoves(board, currentTurn, index);
+
+            legalMoves = getLegalMoves(
+                board,
+                currentTurn,
+                index
+            );
+
             renderBoard();
         }
+
         return;
     }
 
@@ -862,7 +991,9 @@ function selectSquare(index) {
         return;
     }
 
-    const matchingMove = legalMoves.find(move => move.to === index);
+    const matchingMove = legalMoves.find(
+        move => move.to === index
+    );
 
     if (matchingMove) {
         executePlayerMove(matchingMove);
@@ -871,7 +1002,13 @@ function selectSquare(index) {
 
     if (piece && piece.color === currentTurn) {
         selectedSquare = index;
-        legalMoves = getLegalMoves(board, currentTurn, index);
+
+        legalMoves = getLegalMoves(
+            board,
+            currentTurn,
+            index
+        );
+
         renderBoard();
     } else {
         selectedSquare = null;
@@ -880,8 +1017,19 @@ function selectSquare(index) {
     }
 }
 
+function attemptMove(index) {
+    const matchingMove = legalMoves.find(
+        move => move.to === index
+    );
+
+    if (matchingMove) {
+        executePlayerMove(matchingMove);
+    }
+}
+
 function executePlayerMove(move) {
     const movingPiece = board[move.from];
+
     if (!movingPiece) return;
 
     const wasChain = movingPiece.type === "CHAIN";
@@ -891,24 +1039,35 @@ function executePlayerMove(move) {
     lastMove = move;
 
     addHistory(
-        `${movingPiece.color === "w" ? "White" : "Black"} ${PIECE_NAMES[movingPiece.type]}: ${squareName(Math.floor(move.from / 8), move.from % 8)} → ${squareName(Math.floor(move.to / 8), move.to % 8)}`
+        `${movingPiece.color === "w" ? "White" : "Black"} ` +
+        `${PIECE_NAMES[movingPiece.type]}: ` +
+        `${squareName(Math.floor(move.from / 8), move.from % 8)} → ` +
+        `${squareName(Math.floor(move.to / 8), move.to % 8)}`
     );
 
     selectedSquare = null;
     legalMoves = [];
 
+    const movedPiece = board[move.to];
+
     if (
-        board[move.to] &&
-        board[move.to].type === "PAWN" &&
-        Math.floor(move.to / 8) === promotionRank(board[move.to].color)
+        movedPiece &&
+        movedPiece.type === "PAWN" &&
+        Math.floor(move.to / 8) === promotionRank(movedPiece.color)
     ) {
-        if (gameMode === "ai" && board[move.to].color === "b") {
-            const choice = evaluatePromotionChoice(board, move.to, "b");
+        if (gameMode === "ai" && movedPiece.color === "b") {
+            const choice = evaluatePromotionChoice(
+                board,
+                move.to,
+                "b"
+            );
+
             promotePiece(board, move.to, choice);
+
             addHistory(`AI promoted to ${PIECE_NAMES[choice]}.`);
         } else {
             renderBoard();
-            showPromotion(move.to, board[move.to].color);
+            showPromotion(move.to, movedPiece.color);
             return;
         }
     }
@@ -916,17 +1075,30 @@ function executePlayerMove(move) {
     renderBoard();
 
     if (wasChain && captured) {
-        const followUps = getLegalMoves(board, currentTurn, move.to)
-            .filter(nextMove => board[nextMove.to]);
+        continuePlayerChain(move.to);
+        return;
+    }
 
-        if (followUps.length > 0) {
-            chainContinuation = move.to;
-            selectedSquare = move.to;
-            legalMoves = followUps;
-            statusText.textContent = "Chain Knight: choose another capture!";
-            renderBoard();
-            return;
-        }
+    finishTurn();
+}
+
+function continuePlayerChain(index) {
+    const followUps = getLegalMoves(
+        board,
+        currentTurn,
+        index
+    ).filter(move => board[move.to]);
+
+    if (followUps.length > 0) {
+        chainContinuation = index;
+        selectedSquare = index;
+        legalMoves = followUps;
+
+        statusText.textContent =
+            "Chain Knight: choose another capture!";
+
+        renderBoard();
+        return;
     }
 
     finishTurn();
@@ -938,19 +1110,33 @@ function useTankSmash(index) {
     if (gameOver || aiThinking) return;
 
     const tank = board[index];
-    if (!tank || tank.type !== "TANK" || tank.color !== currentTurn) return;
+
+    if (
+        !tank ||
+        tank.type !== "TANK" ||
+        tank.color !== currentTurn
+    ) {
+        return;
+    }
 
     const actions = getLegalSmashes(board, currentTurn);
-    const action = actions.find(a => a.index === index);
+
+    const action = actions.find(
+        item => item.index === index
+    );
 
     if (!action) {
-        statusText.textContent = "That Tank cannot use Smash right now.";
+        statusText.textContent =
+            "That Tank cannot use Smash right now.";
         return;
     }
 
     board = applySmash(board, index);
 
-    addHistory(`${currentTurn === "w" ? "White" : "Black"} Tank used SMASH.`);
+    addHistory(
+        `${currentTurn === "w" ? "White" : "Black"} Tank used SMASH.`
+    );
+
     renderBoard();
     finishTurn();
 }
@@ -963,28 +1149,39 @@ function renderAbilityButtons() {
     if (selectedSquare === null) return;
 
     const piece = board[selectedSquare];
+
     if (!piece || piece.color !== currentTurn) return;
 
     if (piece.type === "TANK") {
         const button = document.createElement("button");
+
         button.textContent = piece.cooldown > 0
             ? `Smash: ${piece.cooldown} turns`
             : "SMASH";
 
-        button.disabled = piece.cooldown > 0 ||
-            !getLegalSmashes(board, currentTurn).some(a => a.index === selectedSquare);
+        button.disabled =
+            piece.cooldown > 0 ||
+            !getLegalSmashes(
+                board,
+                currentTurn
+            ).some(action => action.index === selectedSquare);
 
-        button.addEventListener("click", () => useTankSmash(selectedSquare));
+        button.addEventListener("click", () => {
+            useTankSmash(selectedSquare);
+        });
+
         abilityButtons.appendChild(button);
     }
 
     if (piece.type === "SNIPER") {
         const button = document.createElement("button");
+
         button.textContent = piece.cooldown > 0
             ? `Sniper cooldown: ${piece.cooldown}`
             : "Sniper ready";
 
         button.disabled = true;
+
         abilityButtons.appendChild(button);
     }
 }
@@ -1002,21 +1199,34 @@ function renderBoard() {
             const square = document.createElement("button");
 
             square.type = "button";
-            square.className = "square " +
+
+            square.className =
+                "square " +
                 ((row + col) % 2 === 0 ? "light" : "dark");
 
             if (selectedSquare === index) {
                 square.classList.add("selected");
             }
 
-            const move = legalMoves.find(m => m.to === index);
+            const move = legalMoves.find(
+                item => item.to === index
+            );
+
             if (move) {
                 square.classList.add(
-                    board[index] ? "capture-move" : "legal-move"
+                    board[index]
+                        ? "capture-move"
+                        : "legal-move"
                 );
             }
 
-            if (lastMove && (lastMove.from === index || lastMove.to === index)) {
+            if (
+                lastMove &&
+                (
+                    lastMove.from === index ||
+                    lastMove.to === index
+                )
+            ) {
                 square.classList.add("last-move");
             }
 
@@ -1024,21 +1234,37 @@ function renderBoard() {
 
             if (piece) {
                 const symbol = document.createElement("span");
-                symbol.className = `piece ${piece.color === "w" ? "white-piece" : "black-piece"}`;
-                symbol.textContent = SYMBOLS[piece.color][piece.type] || "?";
-                symbol.title = `${piece.color === "w" ? "White" : "Black"} ${PIECE_NAMES[piece.type]}`;
+
+                symbol.className =
+                    `piece ${
+                        piece.color === "w"
+                            ? "white-piece"
+                            : "black-piece"
+                    }`;
+
+                symbol.textContent =
+                    SYMBOLS[piece.color][piece.type] || "?";
+
+                symbol.title =
+                    `${piece.color === "w" ? "White" : "Black"} ` +
+                    PIECE_NAMES[piece.type];
 
                 square.appendChild(symbol);
 
                 if (piece.cooldown > 0) {
                     const cooldown = document.createElement("span");
+
                     cooldown.className = "cooldown-indicator";
                     cooldown.textContent = piece.cooldown;
+
                     square.appendChild(cooldown);
                 }
             }
 
-            square.addEventListener("click", () => selectSquare(index));
+            square.addEventListener("click", () => {
+                selectSquare(index);
+            });
+
             boardElement.appendChild(square);
         }
     }
@@ -1046,32 +1272,42 @@ function renderBoard() {
     renderAbilityButtons();
 }
 
+/* -------------------- UI -------------------- */
+
 function updateUI() {
     if (turnLabel) {
-        turnLabel.textContent = currentTurn === "w"
-            ? "White to move"
-            : "Black to move";
+        turnLabel.textContent =
+            currentTurn === "w"
+                ? "White to move"
+                : "Black to move";
     }
 
     if (whiteLabel) {
-        whiteLabel.textContent = `White pieces: ${countPieces(board, "w")}`;
+        whiteLabel.textContent =
+            `White pieces: ${countPieces(board, "w")}`;
     }
 
     if (blackLabel) {
-        blackLabel.textContent = `Black pieces: ${countPieces(board, "b")}`;
+        blackLabel.textContent =
+            `Black pieces: ${countPieces(board, "b")}`;
     }
 
     if (selectedText) {
-        selectedText.textContent = selectedSquare === null
-            ? "Select a piece"
-            : `Selected: ${PIECE_NAMES[board[selectedSquare]?.type] || "Piece"}`;
+        selectedText.textContent =
+            selectedSquare === null
+                ? "Select a piece"
+                : `Selected: ${
+                    PIECE_NAMES[board[selectedSquare]?.type] || "Piece"
+                }`;
     }
 
     if (!gameOver && statusText) {
         if (isInCheck(board, currentTurn)) {
-            statusText.textContent = "King under attack! Protect your King.";
+            statusText.textContent =
+                "King under attack! Protect your King.";
         } else {
-            statusText.textContent = "Capture every enemy piece to win.";
+            statusText.textContent =
+                "Capture every enemy piece to win.";
         }
     }
 
@@ -1087,6 +1323,7 @@ function evaluateBoard(source) {
         if (!piece) continue;
 
         const value = VALUES[piece.type] || 0;
+
         score += piece.color === "b" ? value : -value;
 
         if (piece.type === "SNIPER" && piece.cooldown === 0) {
@@ -1122,7 +1359,14 @@ function getAllAIActions(source, color) {
 
 function applyAIAction(source, action) {
     if (action.type === "smash") {
-        return applySmash(source, action.index);
+        const result = applySmash(source, action.index);
+        const tank = result[action.index];
+
+        if (tank) {
+            decrementCooldowns(result, tank.color);
+        }
+
+        return result;
     }
 
     const result = applyMove(source, action.move, true);
@@ -1133,15 +1377,24 @@ function applyAIAction(source, action) {
         piece.type === "PAWN" &&
         Math.floor(action.move.to / 8) === promotionRank(piece.color)
     ) {
-        const choice = evaluatePromotionChoice(result, action.move.to, piece.color);
+        const choice = evaluatePromotionChoice(
+            result,
+            action.move.to,
+            piece.color
+        );
+
         promotePiece(result, action.move.to, choice);
     }
 
     return result;
 }
 
+/* -------------------- MINIMAX AI -------------------- */
+
 function minimax(source, depth, maximizing, alpha, beta) {
-    if (depth <= 0) return evaluateBoard(source);
+    if (depth <= 0) {
+        return evaluateBoard(source);
+    }
 
     const color = maximizing ? "b" : "w";
     const actions = getAllAIActions(source, color);
@@ -1150,6 +1403,7 @@ function minimax(source, depth, maximizing, alpha, beta) {
         if (isInCheck(source, color)) {
             return maximizing ? -9000 : 9000;
         }
+
         return evaluateBoard(source);
     }
 
@@ -1158,7 +1412,14 @@ function minimax(source, depth, maximizing, alpha, beta) {
 
         for (const action of actions) {
             const next = applyAIAction(source, action);
-            const score = minimax(next, depth - 1, false, alpha, beta);
+
+            const score = minimax(
+                next,
+                depth - 1,
+                false,
+                alpha,
+                beta
+            );
 
             best = Math.max(best, score);
             alpha = Math.max(alpha, score);
@@ -1173,7 +1434,14 @@ function minimax(source, depth, maximizing, alpha, beta) {
 
     for (const action of actions) {
         const next = applyAIAction(source, action);
-        const score = minimax(next, depth - 1, true, alpha, beta);
+
+        const score = minimax(
+            next,
+            depth - 1,
+            true,
+            alpha,
+            beta
+        );
 
         best = Math.min(best, score);
         beta = Math.min(beta, score);
@@ -1186,23 +1454,24 @@ function minimax(source, depth, maximizing, alpha, beta) {
 
 function chooseAIMove() {
     const actions = getAllAIActions(board, "b");
+
     if (actions.length === 0) return null;
 
     let bestAction = null;
     let bestScore = -Infinity;
 
-    const depth = aiDifficulty.depth;
-
     for (const action of actions) {
         const next = applyAIAction(board, action);
-        let score = minimax(next, depth - 1, false, -Infinity, Infinity);
 
-        score += Math.random() * (
-            aiDifficulty.name === "Beginner" ? 100 :
-            aiDifficulty.name === "Wannabe" ? 55 :
-            aiDifficulty.name === "Intermediate" ? 25 :
-            aiDifficulty.name === "Pro" ? 8 : 2
+        let score = minimax(
+            next,
+            aiDifficulty.depth - 1,
+            false,
+            -Infinity,
+            Infinity
         );
+
+        score += Math.random() * aiDifficulty.randomness;
 
         if (score > bestScore) {
             bestScore = score;
@@ -1213,39 +1482,103 @@ function chooseAIMove() {
     return bestAction;
 }
 
+/* -------------------- AI CHAIN CAPTURES -------------------- */
+
+function performAIChainCaptures(startIndex) {
+    let currentIndex = startIndex;
+    let captureCount = 0;
+
+    while (!gameOver) {
+        const followUps = getLegalMoves(
+            board,
+            "b",
+            currentIndex
+        ).filter(move => board[move.to]);
+
+        if (followUps.length === 0) break;
+
+        // Prefer the capture with the highest-value target.
+        followUps.sort((a, b) => {
+            const valueA = VALUES[board[a.to]?.type] || 0;
+            const valueB = VALUES[board[b.to]?.type] || 0;
+
+            return valueB - valueA;
+        });
+
+        const move = followUps[0];
+        const chainPiece = board[move.from];
+        const captured = board[move.to];
+
+        if (!chainPiece || chainPiece.type !== "CHAIN" || !captured) {
+            break;
+        }
+
+        board = applyMove(board, move, false);
+        lastMove = move;
+
+        captureCount++;
+
+        addHistory(
+            `Black Chain Knight continued its capture to ` +
+            `${squareName(Math.floor(move.to / 8), move.to % 8)}.`
+        );
+
+        renderBoard();
+
+        currentIndex = move.to;
+
+        // Safety limit in case a future rule change creates
+        // an unexpectedly long chain.
+        if (captureCount >= 64) break;
+    }
+}
+
+/* -------------------- AI TURN -------------------- */
+
 function makeAIMove() {
     if (gameOver || currentTurn !== "b" || aiThinking) return;
 
     aiThinking = true;
-    statusText.textContent = `${aiDifficulty.name} AI is thinking...`;
+
+    statusText.textContent =
+        `${aiDifficulty.name} AI is thinking...`;
 
     setTimeout(() => {
+        if (gameOver || currentTurn !== "b") {
+            aiThinking = false;
+            return;
+        }
+
         const action = chooseAIMove();
 
         if (!action) {
             aiThinking = false;
 
             if (isInCheck(board, "b")) {
-                const survived = performSuccession(board, "b");
-                if (!survived) {
-                    endGame("w", "The AI could not complete Royal Succession.");
-                    return;
-                }
+                endGame(
+                    "w",
+                    "The AI has no legal move to protect its King."
+                );
+            } else {
+                endGame(
+                    "w",
+                    "The AI has no legal moves remaining."
+                );
             }
 
-            finishTurn();
             return;
         }
 
         if (action.type === "smash") {
-            const tank = board[action.index];
             board = applySmash(board, action.index);
 
             addHistory("Black Tank used SMASH.");
-            renderBoard();
 
             aiThinking = false;
+
+            renderBoard();
             finishTurn();
+
             return;
         }
 
@@ -1257,75 +1590,43 @@ function makeAIMove() {
             return;
         }
 
-        const captured = board[move.to];
+        const wasChain = movingPiece.type === "CHAIN";
 
         board = applyMove(board, move, false);
         lastMove = move;
 
         addHistory(
-            `Black ${PIECE_NAMES[movingPiece.type]}: ${squareName(Math.floor(move.from / 8), move.from % 8)} → ${squareName(Math.floor(move.to / 8), move.to % 8)}`
+            `Black ${PIECE_NAMES[movingPiece.type]}: ` +
+            `${squareName(Math.floor(move.from / 8), move.from % 8)} → ` +
+            `${squareName(Math.floor(move.to / 8), move.to % 8)}`
         );
 
+        const movedPiece = board[move.to];
+
+        // AI selects its own promotion.
         if (
-            board[move.to] &&
-            board[move.to].type === "PAWN" &&
+            movedPiece &&
+            movedPiece.type === "PAWN" &&
             Math.floor(move.to / 8) === 7
         ) {
-            const choice = evaluatePromotionChoice(board, move.to, "b");
+            const choice = evaluatePromotionChoice(
+                board,
+                move.to,
+                "b"
+            );
+
             promotePiece(board, move.to, choice);
+
             addHistory(`AI promoted to ${PIECE_NAMES[choice]}.`);
         }
 
         renderBoard();
-        aiThinking = false;
 
-        if (movingPiece.type === "CHAIN" && captured) {
-            const followUps = getLegalMoves(board, "b", move.to)
-                .filter(nextMove => board[nextMove.to]);
-
-            if (followUps.length > 0) {
-                const nextCapture = followUps[Math.floor(Math.random() * followUps.length)];
-                chainContinuation = move.to;
-
-                setTimeout(() => {
-                    if (gameOver) return;
-
-                    const chainPiece = board[nextCapture.from];
-                    const chainCaptured = board[nextCapture.to];
-
-                    board = applyMove(board, nextCapture, false);
-                    lastMove = nextCapture;
-
-                    addHistory("Black Chain Knight continued its capture.");
-                    renderBoard();
-
-                    if (
-                        chainPiece &&
-                        chainPiece.type === "CHAIN" &&
-                        chainCaptured
-                    ) {
-                        const more = getLegalMoves(board, "b", nextCapture.to)
-                            .filter(nextMove => board[nextMove.to]);
-
-                        if (more.length > 0) {
-                            chainContinuation = nextCapture.to;
-                            const extra = more[0];
-
-                            const extraPiece = board[extra.from];
-                            board = applyMove(board, extra, false);
-
-                            addHistory("Black Chain Knight made another capture.");
-                            renderBoard();
-                        }
-                    }
-
-                    chainContinuation = null;
-                    finishTurn();
-                }, 350);
-
-                return;
-            }
+        if (wasChain && board[move.to]) {
+            performAIChainCaptures(move.to);
         }
+
+        aiThinking = false;
 
         finishTurn();
     }, 250);
@@ -1341,6 +1642,7 @@ function showScreen(screen) {
         rulesScreen
     ]) {
         if (!element) continue;
+
         element.classList.add("hidden");
         element.style.display = "none";
     }
@@ -1356,13 +1658,13 @@ function startGame(mode, difficulty = null) {
     aiDifficulty = difficulty || DIFFICULTIES[0];
 
     board = createStartingBoard();
+
     currentTurn = "w";
     selectedSquare = null;
     legalMoves = [];
     gameOver = false;
     pendingPromotion = null;
     chainContinuation = null;
-    moveNumber = 1;
     history = [];
     lastMove = null;
     aiThinking = false;
@@ -1374,18 +1676,26 @@ function startGame(mode, difficulty = null) {
         promotionModal.style.display = "none";
     }
 
-    if (moveHistory) moveHistory.innerHTML = "";
+    if (moveHistory) {
+        moveHistory.innerHTML = "";
+    }
 
     showScreen(gameScreen);
+
     renderBoard();
     updateUI();
 
     addHistory("New game started.");
 
     if (gameMode === "ai") {
-        addHistory(`Playing against ${aiDifficulty.name} AI (${aiDifficulty.rating} target rating).`);
+        addHistory(
+            `Playing against ${aiDifficulty.name} AI ` +
+            `(${aiDifficulty.rating} target rating).`
+        );
     }
 }
+
+/* -------------------- BUTTON EVENTS -------------------- */
 
 if (passPlayButton) {
     passPlayButton.addEventListener("click", () => {
@@ -1448,7 +1758,9 @@ if (messageClose) {
 function setupDifficultyButtons() {
     if (!difficultyScreen) return;
 
-    const existing = difficultyScreen.querySelectorAll("[data-difficulty]");
+    const existing = difficultyScreen.querySelectorAll(
+        "[data-difficulty]"
+    );
 
     existing.forEach(button => {
         button.addEventListener("click", () => {
@@ -1463,15 +1775,21 @@ function setupDifficultyButtons() {
 
     if (existing.length === 0) {
         const container = document.createElement("div");
+
         container.className = "difficulty-options";
 
         DIFFICULTIES.forEach((difficulty, index) => {
             const button = document.createElement("button");
-            button.textContent = `${difficulty.name} — ${difficulty.rating}`;
+
+            button.textContent =
+                `${difficulty.name} — ${difficulty.rating}`;
+
             button.dataset.difficulty = index;
+
             button.addEventListener("click", () => {
                 startGame("ai", difficulty);
             });
+
             container.appendChild(button);
         });
 
