@@ -1930,3 +1930,552 @@ if (homeButton) {
 
 setGameTab("board");
 
+/* =========================================================
+   CHESS2 — DAILY AND INFINITE CHECKMATE PUZZLES
+   Uses the existing custom-piece movement and check system.
+   ========================================================= */
+
+const puzzlePieceTypes = [
+    "QUEEN",
+    "DRAGON",
+    "SNIPER",
+    "TANK",
+    "CHAIN",
+    "ROOK",
+    "BISHOP",
+    "KNIGHT"
+];
+
+let puzzleState = null;
+let puzzleBasePosition = null;
+let puzzleMode = "daily";
+
+const puzzleMenuScreen = document.createElement("section");
+puzzleMenuScreen.className = "screen";
+puzzleMenuScreen.style.cssText =
+    "display:none;flex-direction:column;align-items:center;" +
+    "justify-content:center;gap:16px;padding:20px;width:100%;";
+
+puzzleMenuScreen.innerHTML = `
+    <h1>Chess2 Puzzles</h1>
+    <p>Find checkmate using your custom chess pieces.</p>
+    <button id="dailyPuzzleButton">Daily Puzzle</button>
+    <button id="infinitePuzzleButton">Infinite Puzzles</button>
+    <button id="puzzleMenuBack">Back to Home</button>
+`;
+
+const puzzleGameScreen = document.createElement("section");
+puzzleGameScreen.className = "screen";
+puzzleGameScreen.style.cssText =
+    "display:none;flex-direction:column;align-items:center;" +
+    "gap:10px;padding:10px;width:100%;";
+
+puzzleGameScreen.innerHTML = `
+    <h2 id="puzzleHeading">Checkmate Puzzle</h2>
+    <p id="puzzleStatus">Find checkmate in one turn.</p>
+    <div id="puzzleBoard" class="board"></div>
+    <div id="puzzleControls" style="
+        display:flex;gap:8px;flex-wrap:wrap;justify-content:center;
+    "></div>
+    <button id="puzzleBackButton">Back to Puzzles</button>
+`;
+
+document.body.appendChild(puzzleMenuScreen);
+document.body.appendChild(puzzleGameScreen);
+
+// Add the Puzzles button to the existing home screen.
+const puzzlesHomeButton = document.createElement("button");
+puzzlesHomeButton.textContent = "Puzzles";
+puzzlesHomeButton.id = "puzzlesHomeButton";
+
+if (homeScreen) {
+    homeScreen.appendChild(puzzlesHomeButton);
+}
+
+// Extend the existing screen navigation.
+const originalPuzzleShowScreen = showScreen;
+
+showScreen = function(screen) {
+    puzzleMenuScreen.style.display = "none";
+    puzzleGameScreen.style.display = "none";
+
+    originalPuzzleShowScreen(screen);
+};
+
+function showPuzzleScreen(screen) {
+    showScreen(screen);
+}
+
+// Daily puzzles use the same seed throughout the day.
+function puzzleSeedFromDate() {
+    const date = new Date();
+
+    const text =
+        date.getFullYear() + "-" +
+        (date.getMonth() + 1) + "-" +
+        date.getDate();
+
+    let seed = 0;
+
+    for (let i = 0; i < text.length; i++) {
+        seed = (seed * 31 + text.charCodeAt(i)) >>> 0;
+    }
+
+    return seed || 1;
+}
+
+function makePuzzleRandom(seed) {
+    let value = seed >>> 0;
+
+    return function() {
+        value = (value * 1664525 + 1013904223) >>> 0;
+        return value / 4294967296;
+    };
+}
+
+function randomPuzzlePosition(random) {
+    const position = Array(64).fill(null);
+
+    const used = new Set();
+
+    function randomSquare() {
+        let square;
+
+        do {
+            square = Math.floor(random() * 64);
+        } while (used.has(square));
+
+        used.add(square);
+        return square;
+    }
+
+    const whiteKing = randomSquare();
+    const blackKing = randomSquare();
+
+    position[whiteKing] = makePiece("KING", "w");
+    position[blackKing] = makePiece("KING", "b");
+
+    // Keep the Kings separated.
+    const wr = Math.floor(whiteKing / 8);
+    const wc = whiteKing % 8;
+    const br = Math.floor(blackKing / 8);
+    const bc = blackKing % 8;
+
+    if (Math.abs(wr - br) <= 1 &&
+        Math.abs(wc - bc) <= 1) {
+        return null;
+    }
+
+    // Add between two and four White pieces.
+    const whiteCount = 2 + Math.floor(random() * 3);
+
+    for (let i = 0; i < whiteCount; i++) {
+        const square = randomSquare();
+
+        const type = puzzlePieceTypes[
+            Math.floor(random() * puzzlePieceTypes.length)
+        ];
+
+        position[square] = makePiece(type, "w");
+    }
+
+    // Sometimes add an extra Black defender.
+    if (random() > 0.45) {
+        const square = randomSquare();
+
+        const type = puzzlePieceTypes[
+            Math.floor(random() * puzzlePieceTypes.length)
+        ];
+
+        position[square] = makePiece(type, "b");
+    }
+
+    // Avoid positions where either King starts in check.
+    if (isInCheck(position, "w") || isInCheck(position, "b")) {
+        return null;
+    }
+
+    return position;
+}
+
+function isPuzzleCheckmate(position, color) {
+    return (
+        isInCheck(position, color) &&
+        getLegalMoves(position, color).length === 0 &&
+        getLegalSmashes(position, color).length === 0
+    );
+}
+
+function generateMatePuzzle(seed) {
+    const random = makePuzzleRandom(seed);
+
+    // Search for a real legal mate-in-one position.
+    for (let attempt = 0; attempt < 1800; attempt++) {
+        const position = randomPuzzlePosition(random);
+
+        if (!position) continue;
+
+        const moves = getLegalMoves(position, "w");
+
+        for (const move of moves) {
+            // Avoid simply capturing the King.
+            if (position[move.to]?.type === "KING") continue;
+
+            const movingPiece = position[move.from];
+            const captured = position[move.to];
+
+            let next = applyMove(position, move, true);
+
+            // A Chain Knight must complete any available chain.
+            if (movingPiece.type === "CHAIN" && captured) {
+                const followUps = getLegalMoves(
+                    next,
+                    "w",
+                    move.to
+                ).filter(item => next[item.to]);
+
+                if (followUps.length > 0) continue;
+            }
+
+            if (isPuzzleCheckmate(next, "b")) {
+                return {
+                    board: position,
+                    solution: {
+                        type: "move",
+                        move
+                    }
+                };
+            }
+        }
+
+        // Also check whether Tank SMASH can deliver mate.
+        for (const action of getLegalSmashes(position, "w")) {
+            let next = applySmash(position, action.index);
+            decrementCooldowns(next, "w");
+
+            if (isPuzzleCheckmate(next, "b")) {
+                return {
+                    board: position,
+                    solution: {
+                        type: "smash",
+                        index: action.index
+                    }
+                };
+            }
+        }
+    }
+
+    // Guaranteed fallback puzzle using the Modified Queen.
+    const fallback = Array(64).fill(null);
+
+    fallback[0] = makePiece("KING", "b");
+    fallback[18] = makePiece("KING", "w");
+    fallback[17] = makePiece("QUEEN", "w");
+
+    return {
+        board: fallback,
+        solution: {
+            type: "move",
+            move: { from: 17, to: 9 }
+        }
+    };
+}
+
+function startPuzzle(mode) {
+    puzzleMode = mode;
+
+    const seed = mode === "daily"
+        ? puzzleSeedFromDate()
+        : Math.floor(Math.random() * 4294967295);
+
+    const generated = generateMatePuzzle(seed);
+
+    puzzleBasePosition = cloneBoard(generated.board);
+
+    puzzleState = {
+        board: cloneBoard(generated.board),
+        selected: null,
+        moves: [],
+        chainAt: null,
+        solved: false,
+        mistakes: 0,
+        solution: generated.solution
+    };
+
+    const heading = document.getElementById("puzzleHeading");
+
+    heading.textContent = mode === "daily"
+        ? "Daily Puzzle"
+        : "Infinite Puzzle";
+
+    document.getElementById("puzzleStatus").textContent =
+        "Find checkmate in one turn!";
+
+    showPuzzleScreen(puzzleGameScreen);
+    renderPuzzleBoard();
+}
+
+function puzzleSquareName(index) {
+    return squareName(
+        Math.floor(index / 8),
+        index % 8
+    );
+}
+
+function renderPuzzleBoard() {
+    if (!puzzleState) return;
+
+    const element = document.getElementById("puzzleBoard");
+    const controls = document.getElementById("puzzleControls");
+
+    element.innerHTML = "";
+    controls.innerHTML = "";
+
+    element.style.display = "grid";
+    element.style.gridTemplateColumns = "repeat(8, 1fr)";
+    element.style.width = "min(100%, 620px)";
+    element.style.aspectRatio = "1";
+    element.style.gap = "0";
+
+    const p = puzzleState;
+
+    for (let i = 0; i < 64; i++) {
+        const row = Math.floor(i / 8);
+        const col = i % 8;
+
+        const square = document.createElement("button");
+
+        square.type = "button";
+        square.className =
+            "square " +
+            ((row + col) % 2 === 0 ? "light" : "dark");
+
+        const piece = p.board[i];
+
+        if (p.selected === i) {
+            square.classList.add("selected");
+        }
+
+        if (p.moves.some(move => move.to === i)) {
+            square.classList.add(
+                piece ? "capture-move" : "legal-move"
+            );
+        }
+
+        if (piece) {
+            const symbol = document.createElement("span");
+
+            symbol.textContent =
+                piece.type === "DRAGON"
+                    ? "🐉"
+                    : SYMBOLS[piece.color][piece.type];
+
+            symbol.style.fontSize = "clamp(23px, 8vw, 48px)";
+            symbol.style.lineHeight = "1";
+
+            symbol.style.color =
+                piece.color === "w" ? "#ffffff" : "#202020";
+
+            symbol.style.textShadow =
+                piece.color === "w"
+                    ? "1px 2px 3px #222"
+                    : "1px 1px 2px #fff";
+
+            square.appendChild(symbol);
+
+            square.title =
+                `${piece.color === "w" ? "White" : "Black"} ` +
+                PIECE_NAMES[piece.type];
+        }
+
+        square.addEventListener("click", () => {
+            handlePuzzleSquare(i);
+        });
+
+        element.appendChild(square);
+    }
+
+    // Show Tank Smash when a usable Tank is selected.
+    if (p.selected !== null) {
+        const selectedPiece = p.board[p.selected];
+
+        if (selectedPiece?.type === "TANK") {
+            const smash = getLegalSmashes(p.board, "w")
+                .find(action => action.index === p.selected);
+
+            const button = document.createElement("button");
+
+            button.textContent = "SMASH";
+            button.disabled = !smash || p.solved;
+
+            button.addEventListener("click", () => {
+                if (!smash || p.solved) return;
+
+                p.board = applySmash(p.board, p.selected);
+                finishPuzzleMove();
+            });
+
+            controls.appendChild(button);
+        }
+    }
+
+    if (p.chainAt !== null) {
+        const message = document.createElement("p");
+        message.textContent = "Chain Knight: continue capturing!";
+        controls.appendChild(message);
+    }
+}
+
+function handlePuzzleSquare(index) {
+    const p = puzzleState;
+
+    if (!p || p.solved) return;
+
+    const piece = p.board[index];
+
+    if (p.chainAt !== null) {
+        if (index === p.chainAt) return;
+
+        const move = p.moves.find(item => item.to === index);
+
+        if (move) {
+            playPuzzleMove(move);
+        }
+
+        return;
+    }
+
+    if (piece && piece.color === "w") {
+        p.selected = index;
+
+        p.moves = getLegalMoves(
+            p.board,
+            "w",
+            index
+        );
+
+        renderPuzzleBoard();
+        return;
+    }
+
+    const move = p.moves.find(item => item.to === index);
+
+    if (move) {
+        playPuzzleMove(move);
+    }
+}
+
+function playPuzzleMove(move) {
+    const p = puzzleState;
+
+    const movingPiece = p.board[move.from];
+    const captured = p.board[move.to];
+
+    if (!movingPiece) return;
+
+    p.board = applyMove(p.board, move, false);
+
+    p.selected = null;
+    p.moves = [];
+
+    // Chain Knight continuation.
+    if (movingPiece.type === "CHAIN" && captured) {
+        const followUps = getLegalMoves(
+            p.board,
+            "w",
+            move.to
+        ).filter(item => p.board[item.to]);
+
+        if (followUps.length > 0) {
+            p.chainAt = move.to;
+            p.selected = move.to;
+            p.moves = followUps;
+
+            renderPuzzleBoard();
+            return;
+        }
+    }
+
+    finishPuzzleMove();
+}
+
+function finishPuzzleMove() {
+    const p = puzzleState;
+
+    if (!p || p.solved) return;
+
+    decrementCooldowns(p.board, "w");
+
+    p.chainAt = null;
+    p.selected = null;
+    p.moves = [];
+
+    renderPuzzleBoard();
+
+    if (isPuzzleCheckmate(p.board, "b")) {
+        p.solved = true;
+
+        document.getElementById("puzzleStatus").textContent =
+            "CHECKMATE! Puzzle solved!";
+
+        const controls = document.getElementById("puzzleControls");
+
+        const next = document.createElement("button");
+
+        next.textContent =
+            puzzleMode === "daily"
+                ? "Replay Puzzle"
+                : "Next Puzzle";
+
+        next.addEventListener("click", () => {
+            startPuzzle(puzzleMode);
+        });
+
+        controls.appendChild(next);
+
+        return;
+    }
+
+    // A wrong attempt resets the position.
+    p.mistakes++;
+
+    p.board = cloneBoard(puzzleBasePosition);
+    p.selected = null;
+    p.moves = [];
+    p.chainAt = null;
+
+    document.getElementById("puzzleStatus").textContent =
+        "Not checkmate! Try another move.";
+
+    renderPuzzleBoard();
+}
+
+// Home and puzzle navigation.
+puzzlesHomeButton.addEventListener("click", () => {
+    showPuzzleScreen(puzzleMenuScreen);
+});
+
+document.getElementById("dailyPuzzleButton")
+    .addEventListener("click", () => {
+        startPuzzle("daily");
+    });
+
+document.getElementById("infinitePuzzleButton")
+    .addEventListener("click", () => {
+        startPuzzle("infinite");
+    });
+
+document.getElementById("puzzleMenuBack")
+    .addEventListener("click", () => {
+        showScreen(homeScreen);
+    });
+
+document.getElementById("puzzleBackButton")
+    .addEventListener("click", () => {
+        showPuzzleScreen(puzzleMenuScreen);
+    });
+
+/* =========================================================
+   END OF PUZZLE SYSTEM
+   ========================================================= */
+
