@@ -1199,7 +1199,6 @@ function renderBoard() {
             const square = document.createElement("button");
 
             square.type = "button";
-
             square.className =
                 "square " +
                 ((row + col) % 2 === 0 ? "light" : "dark");
@@ -1214,18 +1213,13 @@ function renderBoard() {
 
             if (move) {
                 square.classList.add(
-                    board[index]
-                        ? "capture-move"
-                        : "legal-move"
+                    board[index] ? "capture-move" : "legal-move"
                 );
             }
 
             if (
                 lastMove &&
-                (
-                    lastMove.from === index ||
-                    lastMove.to === index
-                )
+                (lastMove.from === index || lastMove.to === index)
             ) {
                 square.classList.add("last-move");
             }
@@ -1233,23 +1227,57 @@ function renderBoard() {
             const piece = board[index];
 
             if (piece) {
-                const symbol = document.createElement("span");
+                const wrapper = document.createElement("span");
 
-                symbol.className =
-                    `piece ${
+                wrapper.className =
+                    `piece-wrapper ${
                         piece.color === "w"
                             ? "white-piece"
                             : "black-piece"
                     }`;
 
-                symbol.textContent =
-                    SYMBOLS[piece.color][piece.type] || "?";
+                const symbol = document.createElement("span");
 
-                symbol.title =
+                symbol.className =
+                    `piece piece-${piece.type.toLowerCase()}`;
+
+                // Dragon gets its own recognisable appearance.
+                if (piece.type === "DRAGON") {
+                    symbol.textContent = "🐉";
+                } else {
+                    symbol.textContent =
+                        SYMBOLS[piece.color][piece.type] || "?";
+                }
+
+                wrapper.appendChild(symbol);
+
+                // Add visual accessories to special pieces.
+                const accessories = {
+                    SNIPER: "rifle",
+                    CHAIN: "⛓️",
+                    TANK: "💪",
+                    QUEEN: "♞"
+                };
+
+                if (accessories[piece.type]) {
+                    const accessory = document.createElement("span");
+
+                    accessory.className =
+                        `piece-accessory accessory-${piece.type.toLowerCase()}`;
+
+                    accessory.textContent =
+                        accessories[piece.type] === "rifle"
+                            ? ""
+                            : accessories[piece.type];
+
+                    wrapper.appendChild(accessory);
+                }
+
+                wrapper.title =
                     `${piece.color === "w" ? "White" : "Black"} ` +
                     PIECE_NAMES[piece.type];
 
-                square.appendChild(symbol);
+                square.appendChild(wrapper);
 
                 if (piece.cooldown > 0) {
                     const cooldown = document.createElement("span");
