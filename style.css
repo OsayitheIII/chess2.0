@@ -9,7 +9,7 @@
   --panel-light: #3b3935;
   --accent: #81b64c;
   --accent-hover: #9bc66a;
-  --text: #ffffff;
+  --text: #fff;
   --muted: #aaa9a5;
   --light-square: #eeeed2;
   --dark-square: #769656;
@@ -209,7 +209,7 @@ button {
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
-  margin-bottom: 22px;
+  margin-bottom: 12px;
 }
 
 .game-heading h2 {
@@ -225,27 +225,62 @@ button {
   border-radius: 7px;
 }
 
+/* GAME TABS */
+
+.game-tabs {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 12px;
+  background: var(--panel);
+  border: 1px solid #45423d;
+  border-radius: 9px;
+}
+
+.game-tab {
+  padding: 11px 8px;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: bold;
+}
+
+.game-tab.active {
+  color: #17202d;
+  background: var(--accent);
+}
+
+.game-tab.resign-tab {
+  color: #e58b8b;
+}
+
+.game-tab.resign-tab:active {
+  background: #542e2e;
+}
+
 /* MAIN GAME LAYOUT */
 
 .game-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 680px) minmax(250px, 320px);
-  justify-content: center;
-  gap: 25px;
-  align-items: start;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
   width: 100%;
 }
 
 .board-column {
+  width: min(100%, 760px);
   min-width: 0;
-  width: 100%;
 }
 
 .player-label {
-  min-height: 48px;
+  min-height: 38px;
   display: flex;
   align-items: center;
-  padding: 10px 14px;
+  padding: 8px 12px;
   margin: 5px 0;
   background: var(--panel);
   border-radius: 7px;
@@ -253,16 +288,15 @@ button {
   color: white;
 }
 
-/* BOARD */
+/* LARGE BOARD */
 
 .board {
   width: 100%;
-  max-width: 680px;
   aspect-ratio: 1 / 1;
   display: grid;
   grid-template-columns: repeat(8, minmax(0, 1fr));
   grid-template-rows: repeat(8, minmax(0, 1fr));
-  border-radius: 4px;
+  border-radius: 3px;
   overflow: hidden;
   user-select: none;
   box-shadow: 0 5px 20px rgba(0, 0, 0, .3);
@@ -276,7 +310,7 @@ button {
   align-items: center;
   justify-content: center;
   position: relative;
-  font-size: clamp(25px, 5vw, 55px);
+  font-size: clamp(25px, 6vw, 58px);
   padding: 0;
   border-radius: 0;
 }
@@ -292,8 +326,6 @@ button {
 .square.selected {
   box-shadow: inset 0 0 0 5px #f5ec45;
 }
-
-/* Legal move highlights */
 
 .square.legal,
 .square.legal-move {
@@ -347,27 +379,28 @@ button {
   justify-content: center;
 }
 
-/* SIDE PANEL */
+/* INFORMATION BELOW BOARD */
 
 .game-panel {
+  width: min(100%, 760px);
   display: grid;
-  gap: 13px;
-  position: sticky;
-  top: 15px;
-  min-width: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  position: static;
 }
 
 .panel-card {
-  padding: 17px;
+  min-width: 0;
+  padding: 15px;
 }
 
 .panel-card h3 {
   margin-top: 0;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 
 #moveHistory {
-  max-height: 300px;
+  max-height: 280px;
   overflow-y: auto;
   color: var(--muted);
   font-size: 13px;
@@ -395,6 +428,11 @@ button {
 
 #newGameButton {
   width: 100%;
+  grid-column: 1 / -1;
+}
+
+.history-card {
+  grid-column: 1 / -1;
 }
 
 /* RULES */
@@ -446,39 +484,17 @@ button {
   border-radius: 8px;
 }
 
+.modal-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 20px;
+}
+
 /* TABLET */
 
 @media (max-width: 850px) {
-  .game-layout {
-    grid-template-columns: minmax(0, 1fr);
-    width: 100%;
-    max-width: 680px;
-    margin: auto;
-    gap: 16px;
-  }
-
-  .board-column {
-    width: 100%;
-  }
-
-  .board {
-    width: 100%;
-    max-width: none;
-  }
-
-  .game-panel {
-    position: static;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  #newGameButton {
-    grid-column: 1 / -1;
-  }
-
-  #moveHistory {
-    max-height: 180px;
-  }
-
   .feature-grid {
     grid-template-columns: 1fr;
   }
@@ -502,22 +518,40 @@ button {
   }
 
   .screen {
-    width: 96%;
-    margin: 14px auto;
+    width: calc(100% - 12px);
+    margin: 8px auto;
+  }
+
+  #gameScreen {
+    width: calc(100% - 8px);
+    margin: 8px auto;
   }
 
   .game-heading {
-    margin-bottom: 10px;
+    gap: 7px;
+    margin-bottom: 9px;
   }
 
   .game-heading h2 {
     font-size: 15px;
   }
 
+  #turnLabel {
+    font-size: 12px;
+    padding: 8px 9px;
+  }
+
+  .game-tabs {
+    margin-bottom: 8px;
+  }
+
+  .game-tab {
+    padding: 10px 5px;
+    font-size: 13px;
+  }
+
   .game-layout {
-    width: 100%;
-    max-width: none;
-    gap: 12px;
+    gap: 10px;
   }
 
   .board-column {
@@ -527,30 +561,29 @@ button {
   .board {
     width: 100%;
     max-width: none;
-    aspect-ratio: 1 / 1;
-  }
-
-  .player-label {
-    min-height: 38px;
-    padding: 7px 10px;
-    font-size: 13px;
   }
 
   .square {
-    font-size: clamp(20px, 10vw, 46px);
+    font-size: clamp(24px, 11vw, 46px);
+  }
+
+  .player-label {
+    min-height: 32px;
+    padding: 6px 9px;
+    font-size: 12px;
   }
 
   .game-panel {
-    grid-template-columns: 1fr;
-    position: static;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .panel-card {
+    padding: 12px;
   }
 
   #newGameButton {
-    grid-column: auto;
-  }
-
-  #moveHistory {
-    max-height: 180px;
+    grid-column: 1 / -1;
   }
 
   .hero {
@@ -559,5 +592,19 @@ button {
 
   .hero h1 {
     font-size: 36px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 550px) {
+  #gameScreen {
+    width: min(100%, 760px);
+  }
+
+  .board-column {
+    width: min(100%, 65vh);
+  }
+
+  .square {
+    font-size: min(8vh, 42px);
   }
 }
