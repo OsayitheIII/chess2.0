@@ -1,1 +1,159 @@
 
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#101827">
+  <title>Chess2</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="logo" href="#">CHESS<span>2</span></a>
+    <div class="top-actions">
+      <button id="homeButton" class="small-button">Home</button>
+      <button id="rulesButton" class="small-button">Rules</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="homeScreen" class="screen">
+      <div class="hero">
+        <div class="eyebrow">A NEW WAY TO PLAY CHESS</div>
+        <h1>WELCOME TO <span>CHESS2</span></h1>
+        <p>Classic chess meets completely new abilities.</p>
+
+        <div class="menu-buttons">
+          <button id="passPlayButton" class="primary-button">
+            Pass and Play
+          </button>
+          <button id="aiButton" class="secondary-button">
+            Play against AI
+          </button>
+        </div>
+      </div>
+
+      <div class="feature-grid">
+        <div class="feature">
+          <h3>NEW PIECES</h3>
+          <p>Discover Jesters, Dragons, Snipers and Tanks.</p>
+        </div>
+        <div class="feature">
+          <h3>SPECIAL ABILITIES</h3>
+          <p>Use powerful abilities to change the game.</p>
+        </div>
+        <div class="feature">
+          <h3>ROYAL SUCCESSION</h3>
+          <p>Protect your King and keep your kingdom alive.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="difficultyScreen" class="screen hidden">
+      <button class="back-button" id="backButton">← Back</button>
+      <h2>Choose your opponent</h2>
+      <p>Choose an AI difficulty.</p>
+
+      <div class="difficulty-list">
+        <button class="difficulty" data-level="0">
+          <strong>Beginner</strong><span>250 Elo</span>
+        </button>
+        <button class="difficulty" data-level="1">
+          <strong>Wannabe</strong><span>450 Elo</span>
+        </button>
+        <button class="difficulty" data-level="2">
+          <strong>Intermediate</strong><span>750 Elo</span>
+        </button>
+        <button class="difficulty" data-level="3">
+          <strong>Pro</strong><span>1500 Elo</span>
+        </button>
+        <button class="difficulty" data-level="4">
+          <strong>Grandmaster</strong><span>2500 Elo</span>
+        </button>
+      </div>
+    </section>
+
+    <section id="gameScreen" class="screen hidden">
+      <div class="game-heading">
+        <button id="leaveGameButton" class="back-button">← Menu</button>
+        <h2>CHESS2</h2>
+        <div id="turnLabel">White's turn</div>
+      </div>
+
+      <div class="game-layout">
+        <div class="board-column">
+          <div class="player-label" id="blackLabel">Black</div>
+          <div id="board" class="board" aria-label="Chess board"></div>
+          <div class="player-label" id="whiteLabel">White</div>
+        </div>
+
+        <aside class="game-panel">
+          <div class="panel-card">
+            <h3>GAME STATUS</h3>
+            <p id="statusText">White's turn</p>
+          </div>
+
+          <div class="panel-card">
+            <h3>SELECTED PIECE</h3>
+            <p id="selectedText">Select a piece</p>
+            <div id="abilityButtons"></div>
+          </div>
+
+          <div class="panel-card">
+            <h3>MOVE HISTORY</h3>
+            <div id="moveHistory">No moves yet.</div>
+          </div>
+
+          <button id="newGameButton" class="primary-button">
+            New Game
+          </button>
+        </aside>
+      </div>
+    </section>
+
+    <section id="rulesScreen" class="screen hidden">
+      <button id="rulesBackButton" class="back-button">← Back</button>
+      <h2>Chess2 Rules</h2>
+      <div class="rules-content">
+        <h3>Objective</h3>
+        <p>Capture every enemy piece. Kings must still be protected from attack.</p>
+        <h3>Jester</h3>
+        <p>Moves two squares in any direction with a clear path. Attacks two squares diagonally forwards.</p>
+        <h3>Modified Queen</h3>
+        <p>Moves like a traditional Queen and can also move like a Knight.</p>
+        <h3>Chain Knight</h3>
+        <p>Moves like a Knight and can chain captures.</p>
+        <h3>Dragon</h3>
+        <p>Moves like a Knight or Bishop.</p>
+        <h3>Sniper</h3>
+        <p>Moves like a Bishop. Its special teleport capture can target an enemy diagonally more than four squares away. Cooldown: three owner moves.</p>
+        <h3>Tank</h3>
+        <p>Moves like a Rook. SMASH destroys enemy pieces in its eight surrounding squares without moving. Cooldown: five owner moves.</p>
+        <h3>Royal Succession</h3>
+        <p>If a King cannot be protected, a friendly Jester becomes the new King. If none remain, the nearest friendly piece succeeds it.</p>
+        <h3>Promotion</h3>
+        <p>Jesters can promote to a traditional Queen, Rook, Bishop, Knight, Chain Knight or Dragon.</p>
+      </div>
+    </section>
+  </main>
+
+  <div id="promotionModal" class="modal hidden">
+    <div class="modal-card">
+      <h2>Promote your Jester</h2>
+      <div id="promotionChoices"></div>
+    </div>
+  </div>
+
+  <div id="messageModal" class="modal hidden">
+    <div class="modal-card">
+      <h2 id="messageTitle">Game message</h2>
+      <p id="messageBody"></p>
+      <button id="messageClose" class="primary-button">Continue</button>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
+
