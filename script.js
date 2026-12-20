@@ -2,1184 +2,1484 @@
 "use strict";
 
 /* =========================================================
-   CHESS2 — COMPLETE GAME ENGINE
+   CHESS2 — COMPLETE GAME SCRIPT
    ========================================================= */
 
-const $ = id => document.getElementById(id);
+const boardElement = document.getElementById("board");
+const homeScreen = document.getElementById("homeScreen");
+const difficultyScreen = document.getElementById("difficultyScreen");
+const gameScreen = document.getElementById("gameScreen");
+const rulesScreen = document.getElementById("rulesScreen");
 
-const PIECES = {
-  KING:   { symbol: "♔", value: 10000 },
-  QUEEN:  { symbol: "♕", value: 950 },
-  ROOK:   { symbol: "♖", value: 500 },
-  BISHOP: { symbol: "♗", value: 330 },
-  KNIGHT: { symbol: "♘", value: 320 },
-  TANK:   { symbol: "♜", value: 550 },
-  SNIPER: { symbol: "♝", value: 380 },
-  CHAIN:  { symbol: "♞", value: 400 },
-  DRAGON: { symbol: "🐉", value: 450 },
-  JESTER: { symbol: "♟", value: 100 }
+const passPlayButton = document.getElementById("passPlayButton");
+const aiButton = document.getElementById("aiButton");
+const backButton = document.getElementById("backButton");
+const leaveGameButton = document.getElementById("leaveGameButton");
+const newGameButton = document.getElementById("newGameButton");
+const homeButton = document.getElementById("homeButton");
+const rulesButton = document.getElementById("rulesButton");
+const rulesBackButton = document.getElementById("rulesBackButton");
+
+const turnLabel = document.getElementById("turnLabel");
+const blackLabel = document.getElementById("blackLabel");
+const whiteLabel = document.getElementById("whiteLabel");
+const statusText = document.getElementById("statusText");
+const selectedText = document.getElementById("selectedText");
+const abilityButtons = document.getElementById("abilityButtons");
+const moveHistory = document.getElementById("moveHistory");
+
+const promotionModal = document.getElementById("promotionModal");
+const promotionChoices = document.getElementById("promotionChoices");
+
+const messageModal = document.getElementById("messageModal");
+const messageTitle = document.getElementById("messageTitle");
+const messageBody = document.getElementById("messageBody");
+const messageClose = document.getElementById("messageClose");
+
+/* -------------------- GAME SETTINGS -------------------- */
+
+const DIFFICULTIES = [
+    { name: "Beginner", rating: 250, depth: 1 },
+    { name: "Wannabe", rating: 450, depth: 1 },
+    { name: "Intermediate", rating: 750, depth: 2 },
+    { name: "Pro", rating: 1500, depth: 2 },
+    { name: "Grandmaster", rating: 2500, depth: 3 }
+];
+
+const PROMOTION_TYPES = [
+    "QUEEN",
+    "ROOK",
+    "BISHOP",
+    "KNIGHT",
+    "CHAIN",
+    "DRAGON"
+];
+
+const PIECE_NAMES = {
+    KING: "King",
+    QUEEN: "Modified Queen",
+    ROOK: "Rook",
+    BISHOP: "Bishop",
+    KNIGHT: "Knight",
+    CHAIN: "Chain Knight",
+    DRAGON: "Dragon",
+    SNIPER: "Sniper",
+    TANK: "Tank",
+    PAWN: "Pawn"
 };
 
-const PROMOTIONS = [
-  "QUEEN", "ROOK", "BISHOP",
-  "KNIGHT", "CHAIN", "DRAGON"
-];
+const SYMBOLS = {
+    w: {
+        KING: "♔",
+        QUEEN: "♕",
+        ROOK: "♖",
+        BISHOP: "♗",
+        KNIGHT: "♘",
+        CHAIN: "♘",
+        DRAGON: "♞",
+        SNIPER: "♗",
+        TANK: "♖",
+        PAWN: "♙"
+    },
+    b: {
+        KING: "♚",
+        QUEEN: "♛",
+        ROOK: "♜",
+        BISHOP: "♝",
+        KNIGHT: "♞",
+        CHAIN: "♞",
+        DRAGON: "♘",
+        SNIPER: "♝",
+        TANK: "♜",
+        PAWN: "♟"
+    }
+};
 
-const AI_LEVELS = [
-  { name: "Beginner", rating: 250, depth: 1 },
-  { name: "Wannabe", rating: 450, depth: 1 },
-  { name: "Intermediate", rating: 750, depth: 2 },
-  { name: "Pro", rating: 1500, depth: 2 },
-  { name: "Grandmaster", rating: 2500, depth: 3 }
-];
+const VALUES = {
+    KING: 10000,
+    QUEEN: 950,
+    ROOK: 500,
+    BISHOP: 330,
+    KNIGHT: 320,
+    CHAIN: 390,
+    DRAGON: 520,
+    SNIPER: 450,
+    TANK: 500,
+    PAWN: 100
+};
 
 let board = [];
-let turn = "white";
-let selected = null;
+let currentTurn = "w";
+let selectedSquare = null;
 let legalMoves = [];
-let moveHistory = [];
 let gameMode = "pass";
-let aiLevel = 0;
+let aiDifficulty = DIFFICULTIES[0];
 let gameOver = false;
 let pendingPromotion = null;
 let chainContinuation = null;
+let moveNumber = 1;
+let history = [];
+let playerRating = 1000;
+let aiThinking = false;
 let lastMove = null;
-let playerRating = Number(localStorage.getItem("chess2Rating")) || 1000;
-let ratedGameStart = playerRating;
 
-/* =========================================================
-   BOARD AND PIECE HELPERS
-   ========================================================= */
+/* -------------------- BASIC HELPERS -------------------- */
 
-function makePiece(type, color) {
-  return {
-    type,
-    color,
-    sniperCooldown: 0,
-    smashCooldown: 0
-  };
+function opponent(color) {
+    return color === "w" ? "b" : "w";
+}
+
+function inside(row, col) {
+    return row >= 0 && row < 8 && col >= 0 && col < 8;
 }
 
 function cloneBoard(source) {
-  return source.map(row =>
-    row.map(piece => piece ? { ...piece } : null)
-  );
+    return source.map(piece => piece ? { ...piece } : null);
 }
 
-function inside(r, c) {
-  return r >= 0 && r < 8 && c >= 0 && c < 8;
+function cloneState(source) {
+    return {
+        board: cloneBoard(source.board),
+        turn: source.turn,
+        gameOver: source.gameOver
+    };
 }
 
-function opponent(color) {
-  return color === "white" ? "black" : "white";
+function pieceAt(source, row, col) {
+    if (!inside(row, col)) return null;
+    return source[row * 8 + col];
 }
 
-function getPiece(r, c, source = board) {
-  return inside(r, c) ? source[r][c] : null;
+function squareName(row, col) {
+    return "abcdefgh"[col] + (8 - row);
 }
 
-function makeStartingBoard() {
-  const result = Array.from(
-    { length: 8 },
-    () => Array(8).fill(null)
-  );
-
-  const backRank = [
-    "TANK", "CHAIN", "SNIPER", "QUEEN",
-    "KING", "SNIPER", "DRAGON", "TANK"
-  ];
-
-  for (let c = 0; c < 8; c++) {
-    result[0][c] = makePiece(backRank[c], "black");
-    result[1][c] = makePiece("JESTER", "black");
-
-    result[6][c] = makePiece("JESTER", "white");
-    result[7][c] = makePiece(backRank[c], "white");
-  }
-
-  return result;
+function makePiece(type, color) {
+    return {
+        type,
+        color,
+        cooldown: 0,
+        id: Math.random().toString(36).slice(2)
+    };
 }
 
-function findKing(color, source = board) {
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 8; c++) {
-      const p = source[r][c];
-      if (p && p.color === color && p.type === "KING") {
-        return { r, c };
-      }
+function getKing(source, color) {
+    for (let i = 0; i < 64; i++) {
+        const p = source[i];
+        if (p && p.color === color && p.type === "KING") {
+            return i;
+        }
     }
-  }
-  return null;
+    return -1;
 }
 
-function piecesOf(color, source = board) {
-  const result = [];
+function countPieces(source, color) {
+    return source.filter(p => p && p.color === color).length;
+}
 
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 8; c++) {
-      const p = source[r][c];
-      if (p && p.color === color) {
-        result.push({ r, c, piece: p });
-      }
+function showMessage(title, body) {
+    if (!messageModal) {
+        alert(title + "\n\n" + body);
+        return;
     }
-  }
 
-  return result;
+    messageTitle.textContent = title;
+    messageBody.textContent = body;
+    messageModal.classList.remove("hidden");
+    messageModal.style.display = "flex";
 }
 
-/* =========================================================
-   MOVE GENERATION
-   ========================================================= */
+function hideMessage() {
+    if (!messageModal) return;
+    messageModal.classList.add("hidden");
+    messageModal.style.display = "none";
+}
 
-const DIRECTIONS = [
-  [-1, -1], [-1, 0], [-1, 1],
-  [0, -1],           [0, 1],
-  [1, -1],  [1, 0],  [1, 1]
+/* -------------------- STARTING POSITION -------------------- */
+
+function createStartingBoard() {
+    const result = Array(64).fill(null);
+
+    const backRank = [
+        "TANK",
+        "CHAIN",
+        "SNIPER",
+        "QUEEN",
+        "KING",
+        "SNIPER",
+        "DRAGON",
+        "TANK"
+    ];
+
+    for (let col = 0; col < 8; col++) {
+        result[col] = makePiece(backRank[col], "b");
+        result[8 + col] = makePiece("PAWN", "b");
+
+        result[48 + col] = makePiece("PAWN", "w");
+        result[56 + col] = makePiece(backRank[col], "w");
+    }
+
+    return result;
+}
+
+/* -------------------- ATTACK GENERATION -------------------- */
+
+function addRayMoves(source, index, directions, moves, attacksOnly = false) {
+    const row = Math.floor(index / 8);
+    const col = index % 8;
+    const piece = source[index];
+
+    for (const [dr, dc] of directions) {
+        let r = row + dr;
+        let c = col + dc;
+
+        while (inside(r, c)) {
+            const target = pieceAt(source, r, c);
+
+            if (!attacksOnly) {
+                if (!target) {
+                    moves.push({ from: index, to: r * 8 + c });
+                } else {
+                    if (target.color !== piece.color) {
+                        moves.push({ from: index, to: r * 8 + c });
+                    }
+                    break;
+                }
+            } else {
+                if (target) {
+                    if (target.color !== piece.color) {
+                        moves.push({ from: index, to: r * 8 + c });
+                    }
+                    break;
+                }
+                moves.push({ from: index, to: r * 8 + c });
+            }
+
+            r += dr;
+            c += dc;
+        }
+    }
+}
+
+const ROOK_DIRS = [
+    [1, 0], [-1, 0], [0, 1], [0, -1]
 ];
 
 const BISHOP_DIRS = [
-  [-1, -1], [-1, 1], [1, -1], [1, 1]
+    [1, 1], [1, -1], [-1, 1], [-1, -1]
 ];
 
-const ROOK_DIRS = [
-  [-1, 0], [1, 0], [0, -1], [0, 1]
+const KNIGHT_DIRS = [
+    [2, 1], [2, -1], [-2, 1], [-2, -1],
+    [1, 2], [1, -2], [-1, 2], [-1, -2]
 ];
 
-const KNIGHT_STEPS = [
-  [-2, -1], [-2, 1],
-  [-1, -2], [-1, 2],
-  [1, -2], [1, 2],
-  [2, -1], [2, 1]
-];
-
-function addMove(list, r, c, tr, tc, type = "move") {
-  if (!inside(tr, tc)) return;
-
-  const target = board[r][c];
-  const destination = board[tr][tc];
-
-  if (destination && destination.color === target.color) return;
-  if (destination && destination.type === "KING") return;
-
-  list.push({ r, c, tr, tc, type });
-}
-
-function slidingMoves(r, c, directions, list) {
-  const piece = board[r][c];
-
-  for (const [dr, dc] of directions) {
-    let tr = r + dr;
-    let tc = c + dc;
-
-    while (inside(tr, tc)) {
-      const target = board[tr][tc];
-
-      if (!target) {
-        list.push({ r, c, tr, tc, type: "move" });
-      } else {
-        if (target.color !== piece.color && target.type !== "KING") {
-          list.push({ r, c, tr, tc, type: "move" });
-        }
-        break;
-      }
-
-      tr += dr;
-      tc += dc;
-    }
-  }
-}
-
-function knightMoves(r, c, list) {
-  for (const [dr, dc] of KNIGHT_STEPS) {
-    addMove(list, r, c, r + dr, c + dc);
-  }
-}
-
-function jesterMoves(r, c, list, attacksOnly = false) {
-  const piece = board[r][c];
-  const forward = piece.color === "white" ? -1 : 1;
-
-  if (!attacksOnly) {
-    for (const [dr, dc] of DIRECTIONS) {
-      const tr = r + dr * 2;
-      const tc = c + dc * 2;
-
-      if (!inside(tr, tc)) continue;
-
-      const mr = r + dr;
-      const mc = c + dc;
-
-      if (board[mr][mc] || board[tr][tc]) continue;
-
-      list.push({ r, c, tr, tc, type: "move" });
-    }
-  }
-
-  for (const dc of [-1, 1]) {
-    const tr = r + forward * 2;
-    const tc = c + dc * 2;
-
-    if (!inside(tr, tc)) continue;
-
-    const mr = r + forward;
-    const mc = c + dc;
-
-    if (!board[mr][mc] && board[tr][tc] &&
-        board[tr][tc].color !== piece.color &&
-        board[tr][tc].type !== "KING") {
-      list.push({ r, c, tr, tc, type: "move" });
-    }
-  }
-}
-
-function normalMovesFor(r, c) {
-  const piece = getPiece(r, c);
-  if (!piece) return [];
-
-  const list = [];
-
-  switch (piece.type) {
-    case "KING":
-      for (const [dr, dc] of DIRECTIONS) {
-        addMove(list, r, c, r + dr, c + dc);
-      }
-      break;
-
-    case "QUEEN":
-      slidingMoves(r, c, DIRECTIONS, list);
-      knightMoves(r, c, list);
-      break;
-
-    case "ROOK":
-    case "TANK":
-      slidingMoves(r, c, ROOK_DIRS, list);
-      break;
-
-    case "BISHOP":
-    case "SNIPER":
-      slidingMoves(r, c, BISHOP_DIRS, list);
-      break;
-
-    case "KNIGHT":
-    case "CHAIN":
-      knightMoves(r, c, list);
-      break;
-
-    case "DRAGON":
-      slidingMoves(r, c, BISHOP_DIRS, list);
-      knightMoves(r, c, list);
-      break;
-
-    case "JESTER":
-      jesterMoves(r, c, list);
-      break;
-  }
-
-  return list;
-}
-
-/* =========================================================
-   SPECIAL ABILITIES
-   ========================================================= */
-
-function sniperMoves(r, c) {
-  const piece = getPiece(r, c);
-  if (!piece || piece.type !== "SNIPER") return [];
-
-  if (piece.sniperCooldown > 0) return [];
-
-  const result = [];
-
-  for (const [dr, dc] of BISHOP_DIRS) {
-    for (let distance = 5; distance < 8; distance++) {
-      const tr = r + dr * distance;
-      const tc = c + dc * distance;
-
-      if (!inside(tr, tc)) continue;
-
-      const target = board[tr][tc];
-
-      if (target && target.color !== piece.color &&
-          target.type !== "KING") {
-        result.push({
-          r, c, tr, tc,
-          type: "sniper"
-        });
-      }
-    }
-  }
-
-  return result;
-}
-
-function tankCanSmash(r, c) {
-  const piece = getPiece(r, c);
-
-  if (!piece || piece.type !== "TANK") return false;
-  if (piece.color !== turn) return false;
-  if (piece.smashCooldown > 0) return false;
-
-  return piecesOf(opponent(piece.color)).some(({ r: pr, c: pc, piece: p }) => {
-    return Math.max(Math.abs(pr - r), Math.abs(pc - c)) === 1 &&
-      p.type !== "KING";
-  });
-}
-
-function getSmashTargets(r, c, color, source = board) {
-  const targets = [];
-
-  for (let dr = -1; dr <= 1; dr++) {
-    for (let dc = -1; dc <= 1; dc++) {
-      if (dr === 0 && dc === 0) continue;
-
-      const tr = r + dr;
-      const tc = c + dc;
-
-      if (!inside(tr, tc)) continue;
-
-      const target = source[tr][tc];
-
-      if (target && target.color !== color &&
-          target.type !== "KING") {
-        targets.push({ r: tr, c: tc });
-      }
-    }
-  }
-
-  return targets;
-}
-
-function performSmash(r, c) {
-  if (gameOver || !tankCanSmash(r, c)) return;
-
-  const piece = board[r][c];
-  const targets = getSmashTargets(r, c, piece.color);
-
-  if (!targets.length) return;
-
-  const old = cloneBoard(board);
-
-  for (const target of targets) {
-    board[target.r][target.c] = null;
-  }
-
-  piece.smashCooldown = 5;
-
-  if (isInCheck(piece.color, board)) {
-    board = old;
-    showMessage("SMASH unavailable", "That action would leave your King in check.");
-    return;
-  }
-
-  finishTurn(piece.color, "SMASH destroyed " + targets.length + " enemy piece(s)");
-}
-
-/* =========================================================
-   CHECK AND LEGAL MOVE TESTING
-   ========================================================= */
-
-function isSquareAttacked(r, c, byColor, source = board) {
-  const original = board;
-  board = source;
-
-  try {
-    for (let pr = 0; pr < 8; pr++) {
-      for (let pc = 0; pc < 8; pc++) {
-        const piece = board[pr][pc];
-
-        if (!piece || piece.color !== byColor) continue;
-
-        if (piece.type === "JESTER") {
-          const forward = byColor === "white" ? -1 : 1;
-
-          for (const dc of [-1, 1]) {
-            const tr = pr + forward * 2;
-            const tc = pc + dc * 2;
-
-            if (tr === r && tc === c &&
-                inside(tr, tc) &&
-                !board[pr + forward][pc + dc]) {
-              return true;
+function generatePseudoMoves(source, index, options = {}) {
+    const attacksOnly = !!options.attacksOnly;
+    const piece = source[index];
+    if (!piece) return [];
+
+    const row = Math.floor(index / 8);
+    const col = index % 8;
+    const moves = [];
+
+    const addStep = (r, c) => {
+        if (!inside(r, c)) return;
+        const target = pieceAt(source, r, c);
+
+        if (attacksOnly) {
+            if (!target || target.color !== piece.color) {
+                moves.push({ from: index, to: r * 8 + c });
             }
-          }
-          continue;
+        } else if (!target || target.color !== piece.color) {
+            moves.push({ from: index, to: r * 8 + c });
         }
-
-        const moves = normalMovesFor(pr, pc);
-
-        if (moves.some(m => m.tr === r && m.tc === c)) {
-          return true;
-        }
-
-        if (piece.type === "SNIPER" && piece.sniperCooldown === 0) {
-          const special = sniperMoves(pr, pc);
-          if (special.some(m => m.tr === r && m.tc === c)) {
-            return true;
-          }
-        }
-      }
-    }
-
-    return false;
-  } finally {
-    board = original;
-  }
-}
-
-function isInCheck(color, source = board) {
-  const king = findKing(color, source);
-
-  if (!king) return false;
-
-  return isSquareAttacked(
-    king.r,
-    king.c,
-    opponent(color),
-    source
-  );
-}
-
-function applyMoveToBoard(source, move) {
-  const next = cloneBoard(source);
-  const piece = next[move.r][move.c];
-
-  if (!piece) return next;
-
-  next[move.tr][move.tc] = piece;
-  next[move.r][move.c] = null;
-
-  if (move.type === "sniper") {
-    piece.sniperCooldown = 3;
-  }
-
-  return next;
-}
-
-function allPseudoMoves(color, source = board) {
-  const original = board;
-  board = source;
-
-  const moves = [];
-
-  try {
-    for (let r = 0; r < 8; r++) {
-      for (let c = 0; c < 8; c++) {
-        const piece = board[r][c];
-
-        if (!piece || piece.color !== color) continue;
-
-        moves.push(...normalMovesFor(r, c));
-
-        if (piece.type === "SNIPER") {
-          moves.push(...sniperMoves(r, c));
-        }
-      }
-    }
-  } finally {
-    board = original;
-  }
-
-  return moves;
-}
-
-function legalMovesFor(color, source = board) {
-  const original = board;
-  board = source;
-
-  try {
-    const pseudo = allPseudoMoves(color, source);
-
-    return pseudo.filter(move => {
-      const next = applyMoveToBoard(source, move);
-      return !isInCheck(color, next);
-    });
-  } finally {
-    board = original;
-  }
-}
-
-/* =========================================================
-   ROYAL SUCCESSION
-   ========================================================= */
-
-function royalSuccession(color) {
-  const king = findKing(color);
-
-  if (!king) return false;
-
-  const candidates = piecesOf(color).filter(item =>
-    item.piece.type !== "KING"
-  );
-
-  if (!candidates.length) {
-    endGame(opponent(color), color + " has no pieces left to succeed the King.");
-    return false;
-  }
-
-  const jesters = candidates.filter(item =>
-    item.piece.type === "JESTER"
-  );
-
-  const pool = jesters.length ? jesters : candidates;
-
-  const distance = item =>
-    Math.max(
-      Math.abs(item.r - king.r),
-      Math.abs(item.c - king.c)
-    );
-
-  const nearestDistance = Math.min(...pool.map(distance));
-  const nearest = pool.filter(item => distance(item) === nearestDistance);
-
-  const chosen = nearest[Math.floor(Math.random() * nearest.length)];
-
-  board[king.r][king.c] = null;
-
-  chosen.piece.type = "KING";
-  chosen.piece.sniperCooldown = 0;
-  chosen.piece.smashCooldown = 0;
-
-  showMessage(
-    "ROYAL SUCCESSION",
-    "A new King has risen to protect " + color + "!"
-  );
-
-  return true;
-}
-
-/* =========================================================
-   TURN MANAGEMENT
-   ========================================================= */
-
-function decrementCooldowns(color) {
-  for (const item of piecesOf(color)) {
-    if (item.piece.sniperCooldown > 0) {
-      item.piece.sniperCooldown--;
-    }
-
-    if (item.piece.smashCooldown > 0) {
-      item.piece.smashCooldown--;
-    }
-  }
-}
-
-function finishTurn(mover, description) {
-  decrementCooldowns(mover);
-
-  moveHistory.push({
-    color: mover,
-    text: description
-  });
-
-  lastMove = null;
-  selected = null;
-  legalMoves = [];
-  chainContinuation = null;
-
-  const next = opponent(mover);
-
-  if (!piecesOf(next).length) {
-    endGame(mover, "Total Annihilation!");
-    return;
-  }
-
-  turn = next;
-
-  if (isInCheck(turn)) {
-    const replies = legalMovesFor(turn);
-
-    if (!replies.length) {
-      royalSuccession(turn);
-
-      if (gameOver) return;
-
-      if (isInCheck(turn)) {
-        const afterSuccession = legalMovesFor(turn);
-
-        if (!afterSuccession.length) {
-          endGame(opponent(turn), "The new King could not be protected.");
-          return;
-        }
-      }
-    }
-  }
-
-  if (!piecesOf(turn).length) {
-    endGame(mover, "Total Annihilation!");
-    return;
-  }
-
-  render();
-
-  if (gameMode === "ai" && turn === "black" && !gameOver) {
-    setTimeout(makeAIMove, 350);
-  }
-}
-
-/* =========================================================
-   PLAYING MOVES
-   ========================================================= */
-
-function performMove(move) {
-  if (gameOver || pendingPromotion) return;
-
-  const piece = board[move.r][move.c];
-
-  if (!piece || piece.color !== turn) return;
-
-  const target = board[move.tr][move.tc];
-  const capturedType = target ? target.type : null;
-
-  board[move.tr][move.tc] = piece;
-  board[move.r][move.c] = null;
-
-  if (move.type === "sniper") {
-    piece.sniperCooldown = 3;
-  }
-
-  lastMove = move;
-
-  if (piece.type === "JESTER" &&
-      (move.tr === 0 || move.tr === 7)) {
-    pendingPromotion = {
-      r: move.tr,
-      c: move.tc,
-      color: piece.color
     };
 
-    showPromotion();
-    return;
-  }
+    switch (piece.type) {
+        case "PAWN": {
+            const direction = piece.color === "w" ? -1 : 1;
+            const startRow = piece.color === "w" ? 6 : 1;
 
-  const description =
-    piece.type + " " +
-    String.fromCharCode(97 + move.c) + (8 - move.r) +
-    " to " +
-    String.fromCharCode(97 + move.tc) + (8 - move.tr) +
-    (capturedType ? " captures " + capturedType : "");
+            if (attacksOnly) {
+                addStep(row + direction, col - 1);
+                addStep(row + direction, col + 1);
+                break;
+            }
 
-  if (piece.type === "CHAIN" && target) {
-    const extraCaptures = normalMovesFor(move.tr, move.tc)
-      .filter(m => {
-        const p = board[m.tr][m.tc];
-        return p && p.color !== piece.color &&
-          p.type !== "KING" &&
-          !isInCheckAfterMove(m);
-      });
+            const oneRow = row + direction;
+            if (inside(oneRow, col) && !pieceAt(source, oneRow, col)) {
+                moves.push({ from: index, to: oneRow * 8 + col });
 
-    if (extraCaptures.length) {
-      chainContinuation = {
-        r: move.tr,
-        c: move.tc,
-        moves: extraCaptures
-      };
+                const twoRow = row + direction * 2;
+                if (row === startRow && !pieceAt(source, twoRow, col)) {
+                    moves.push({ from: index, to: twoRow * 8 + col });
+                }
+            }
 
-      moveHistory.push({ color: turn, text: description });
-      selected = { r: move.tr, c: move.tc };
-      legalMoves = extraCaptures;
-      render();
-      showMessage(
-        "CHAIN CAPTURE",
-        "Your Chain Knight can capture again. Choose another highlighted enemy piece."
-      );
-      return;
-    }
-  }
+            for (const dc of [-1, 1]) {
+                const r = row + direction;
+                const c = col + dc;
+                if (!inside(r, c)) continue;
+                const target = pieceAt(source, r, c);
+                if (target && target.color !== piece.color) {
+                    moves.push({ from: index, to: r * 8 + c });
+                }
+            }
+            break;
+        }
 
-  finishTurn(piece.color, description);
-}
+        case "ROOK":
+            addRayMoves(source, index, ROOK_DIRS, moves, attacksOnly);
+            break;
 
-function isInCheckAfterMove(move) {
-  const next = applyMoveToBoard(board, move);
-  return isInCheck(turn, next);
-}
+        case "BISHOP":
+            addRayMoves(source, index, BISHOP_DIRS, moves, attacksOnly);
+            break;
 
-/* =========================================================
-   PROMOTION
-   ========================================================= */
+        case "QUEEN":
+            addRayMoves(
+                source,
+                index,
+                [...ROOK_DIRS, ...BISHOP_DIRS],
+                moves,
+                attacksOnly
+            );
 
-function showPromotion() {
-  const modal = $("promotionModal");
-  const choices = $("promotionChoices");
+            for (const [dr, dc] of KNIGHT_DIRS) {
+                addStep(row + dr, col + dc);
+            }
+            break;
 
-  choices.innerHTML = "";
+        case "KNIGHT":
+        case "CHAIN":
+            for (const [dr, dc] of KNIGHT_DIRS) {
+                addStep(row + dr, col + dc);
+            }
+            break;
 
-  for (const type of PROMOTIONS) {
-    const button = document.createElement("button");
-    button.textContent = PIECES[type].symbol + " " + type;
+        case "DRAGON":
+            addRayMoves(source, index, BISHOP_DIRS, moves, attacksOnly);
+            for (const [dr, dc] of KNIGHT_DIRS) {
+                addStep(row + dr, col + dc);
+            }
+            break;
 
-    button.addEventListener("click", () => {
-      promote(type);
-    });
+        case "SNIPER":
+            addRayMoves(source, index, BISHOP_DIRS, moves, attacksOnly);
 
-    choices.appendChild(button);
-  }
+            if (!attacksOnly && piece.cooldown <= 0) {
+                for (const [dr, dc] of BISHOP_DIRS) {
+                    for (let distance = 5; distance < 8; distance++) {
+                        const r = row + dr * distance;
+                        const c = col + dc * distance;
+                        if (!inside(r, c)) break;
 
-  modal.classList.remove("hidden");
-}
+                        const target = pieceAt(source, r, c);
+                        if (target && target.color !== piece.color) {
+                            moves.push({
+                                from: index,
+                                to: r * 8 + c,
+                                special: "sniper"
+                            });
+                        }
+                    }
+                }
+            }
+            break;
 
-function promote(type) {
-  if (!pendingPromotion || !PROMOTIONS.includes(type)) return;
+        case "TANK":
+            addRayMoves(source, index, ROOK_DIRS, moves, attacksOnly);
+            break;
 
-  const { r, c, color } = pendingPromotion;
-  board[r][c].type = type;
-
-  pendingPromotion = null;
-  $("promotionModal").classList.add("hidden");
-
-  finishTurn(color, "Jester promoted to " + type);
-}
-
-/* =========================================================
-   BOARD DISPLAY
-   ========================================================= */
-
-function render() {
-  const container = $("board");
-  if (!container) return;
-
-  container.innerHTML = "";
-
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 8; c++) {
-      const square = document.createElement("button");
-      square.className =
-        "square " + ((r + c) % 2 === 0 ? "light" : "dark");
-
-      square.dataset.row = r;
-      square.dataset.col = c;
-
-      const piece = board[r][c];
-
-      if (piece) {
-        const symbol = document.createElement("span");
-        symbol.className =
-          "piece " +
-          (piece.color === "white" ? "white-piece" : "black-piece");
-
-        symbol.textContent = PIECES[piece.type].symbol;
-        square.appendChild(symbol);
-      }
-
-      if (selected && selected.r === r && selected.c === c) {
-        square.classList.add("selected");
-      }
-
-      if (legalMoves.some(m => m.tr === r && m.tc === c)) {
-        square.classList.add("legal");
-      }
-
-      const king = findKing(turn);
-      if (king && king.r === r && king.c === c && isInCheck(turn)) {
-        square.classList.add("in-check");
-      }
-
-      square.addEventListener("click", () => onSquareClick(r, c));
-
-      container.appendChild(square);
-    }
-  }
-
-  $("turnLabel").textContent =
-    turn.charAt(0).toUpperCase() + turn.slice(1) + "'s turn";
-
-  $("statusText").textContent =
-    isInCheck(turn) ? "King is in check!" : "Game in progress";
-
-  $("selectedText").textContent = selected
-    ? board[selected.r][selected.c].type
-    : "Select a piece";
-
-  renderAbilities();
-  renderHistory();
-}
-
-function renderAbilities() {
-  const container = $("abilityButtons");
-  container.innerHTML = "";
-
-  if (!selected) return;
-
-  const piece = board[selected.r][selected.c];
-  if (!piece) return;
-
-  if (piece.type === "TANK") {
-    const button = document.createElement("button");
-    button.className = "ability-button";
-    button.textContent = piece.smashCooldown
-      ? "SMASH — " + piece.smashCooldown + " moves left"
-      : "SMASH";
-
-    button.disabled = !tankCanSmash(selected.r, selected.c);
-
-    button.addEventListener("click", () => {
-      performSmash(selected.r, selected.c);
-    });
-
-    container.appendChild(button);
-  }
-
-  if (piece.type === "SNIPER") {
-    const button = document.createElement("button");
-    button.className = "ability-button";
-    button.textContent = piece.sniperCooldown
-      ? "TELEPORT — " + piece.sniperCooldown + " moves left"
-      : "TELEPORT ATTACK";
-
-    button.disabled = sniperMoves(selected.r, selected.c).length === 0;
-
-    button.addEventListener("click", () => {
-      legalMoves = sniperMoves(selected.r, selected.c)
-        .filter(m => !isInCheckAfterMove(m));
-      render();
-    });
-
-    container.appendChild(button);
-  }
-}
-
-function renderHistory() {
-  const history = $("moveHistory");
-
-  if (!moveHistory.length) {
-    history.textContent = "No moves yet.";
-    return;
-  }
-
-  history.innerHTML = "";
-
-  moveHistory.forEach((move, index) => {
-    const line = document.createElement("div");
-    line.textContent =
-      (index + 1) + ". " +
-      move.color.toUpperCase() + ": " + move.text;
-
-    history.appendChild(line);
-  });
-
-  history.scrollTop = history.scrollHeight;
-}
-
-/* =========================================================
-   CLICK HANDLING
-   ========================================================= */
-
-function onSquareClick(r, c) {
-  if (gameOver || pendingPromotion) return;
-  if (gameMode === "ai" && turn === "black") return;
-
-  const piece = board[r][c];
-
-  const chosenMove = legalMoves.find(m =>
-    m.tr === r && m.tc === c
-  );
-
-  if (selected && chosenMove) {
-    performMove(chosenMove);
-    return;
-  }
-
-  if (piece && piece.color === turn) {
-    selected = { r, c };
-
-    if (chainContinuation &&
-        (chainContinuation.r !== r || chainContinuation.c !== c)) {
-      selected = {
-        r: chainContinuation.r,
-        c: chainContinuation.c
-      };
+        case "KING":
+            for (let dr = -1; dr <= 1; dr++) {
+                for (let dc = -1; dc <= 1; dc++) {
+                    if (dr === 0 && dc === 0) continue;
+                    addStep(row + dr, col + dc);
+                }
+            }
+            break;
     }
 
-    legalMoves = chainContinuation
-      ? chainContinuation.moves
-      : legalMovesFor(turn).filter(m => m.r === r && m.c === c);
+    return moves;
+}
 
-    render();
-    return;
-  }
+/* -------------------- TANK SMASH -------------------- */
 
-  if (!chainContinuation) {
-    selected = null;
+function tankSmashTargets(source, index) {
+    const piece = source[index];
+    if (!piece || piece.type !== "TANK" || piece.cooldown > 0) {
+        return [];
+    }
+
+    const row = Math.floor(index / 8);
+    const col = index % 8;
+    const targets = [];
+
+    for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+            if (dr === 0 && dc === 0) continue;
+
+            const r = row + dr;
+            const c = col + dc;
+            if (!inside(r, c)) continue;
+
+            const target = pieceAt(source, r, c);
+            if (target && target.color !== piece.color) {
+                targets.push(r * 8 + c);
+            }
+        }
+    }
+
+    return targets;
+}
+
+/* -------------------- CHECK DETECTION -------------------- */
+
+function isSquareAttacked(source, targetIndex, byColor) {
+    const targetRow = Math.floor(targetIndex / 8);
+    const targetCol = targetIndex % 8;
+
+    for (let i = 0; i < 64; i++) {
+        const piece = source[i];
+        if (!piece || piece.color !== byColor) continue;
+
+        if (piece.type === "TANK" && piece.cooldown <= 0) {
+            const tankRow = Math.floor(i / 8);
+            const tankCol = i % 8;
+
+            if (
+                Math.abs(tankRow - targetRow) <= 1 &&
+                Math.abs(tankCol - targetCol) <= 1 &&
+                (tankRow !== targetRow || tankCol !== targetCol)
+            ) {
+                return true;
+            }
+        }
+
+        const moves = generatePseudoMoves(source, i, {
+            attacksOnly: true
+        });
+
+        if (moves.some(move => move.to === targetIndex)) {
+            return true;
+        }
+
+        if (piece.type === "SNIPER" && piece.cooldown <= 0) {
+            const dr = targetRow - Math.floor(i / 8);
+            const dc = targetCol - (i % 8);
+
+            if (
+                Math.abs(dr) === Math.abs(dc) &&
+                Math.abs(dr) >= 5
+            ) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+function isInCheck(source, color) {
+    const kingIndex = getKing(source, color);
+    if (kingIndex === -1) return false;
+    return isSquareAttacked(source, kingIndex, opponent(color));
+}
+
+/* -------------------- ROYAL SUCCESSION -------------------- */
+
+function performSuccession(source, color) {
+    if (getKing(source, color) !== -1) return false;
+
+    const candidates = [];
+
+    for (let i = 0; i < 64; i++) {
+        const piece = source[i];
+        if (!piece || piece.color !== color) continue;
+
+        const distance = Math.abs(Math.floor(i / 8) - 0) +
+            Math.abs(i % 8 - 0);
+
+        candidates.push({
+            index: i,
+            distance,
+            isPawn: piece.type === "PAWN"
+        });
+    }
+
+    if (candidates.length === 0) return false;
+
+    let pawns = candidates.filter(c => c.isPawn);
+    let pool = pawns.length ? pawns : candidates;
+
+    const kingRow = color === "w" ? 7 : 0;
+    const kingCol = 4;
+
+    pool = pool.map(c => ({
+        ...c,
+        distance:
+            Math.abs(Math.floor(c.index / 8) - kingRow) +
+            Math.abs(c.index % 8 - kingCol)
+    }));
+
+    const nearestDistance = Math.min(...pool.map(c => c.distance));
+    const nearest = pool.filter(c => c.distance === nearestDistance);
+    const chosen = nearest[Math.floor(Math.random() * nearest.length)];
+
+    source[chosen.index].type = "KING";
+    source[chosen.index].cooldown = 0;
+
+    return true;
+}
+
+/* -------------------- APPLYING MOVES -------------------- */
+
+function decrementCooldowns(source, color) {
+    for (const piece of source) {
+        if (piece && piece.color === color && piece.cooldown > 0) {
+            piece.cooldown--;
+        }
+    }
+}
+
+function applyMove(source, move, doCooldown = true) {
+    const result = cloneBoard(source);
+    const movingPiece = result[move.from];
+
+    if (!movingPiece) return result;
+
+    const captured = result[move.to];
+
+    result[move.to] = movingPiece;
+    result[move.from] = null;
+
+    if (move.special === "sniper") {
+        movingPiece.cooldown = 4;
+    }
+
+    if (doCooldown) {
+        decrementCooldowns(result, movingPiece.color);
+    }
+
+    if (captured && captured.type === "KING") {
+        performSuccession(result, captured.color);
+    }
+
+    return result;
+}
+
+function applySmash(source, index) {
+    const result = cloneBoard(source);
+    const tank = result[index];
+
+    if (!tank || tank.type !== "TANK" || tank.cooldown > 0) {
+        return result;
+    }
+
+    const targets = tankSmashTargets(source, index);
+
+    for (const targetIndex of targets) {
+        const target = result[targetIndex];
+        if (target && target.color !== tank.color) {
+            const capturedColor = target.color;
+            const wasKing = target.type === "KING";
+            result[targetIndex] = null;
+
+            if (wasKing) {
+                performSuccession(result, capturedColor);
+            }
+        }
+    }
+
+    tank.cooldown = 6;
+    decrementCooldowns(result, tank.color);
+
+    return result;
+}
+
+/* -------------------- LEGAL MOVE FILTER -------------------- */
+
+function getLegalMoves(source, color, onlyFrom = null) {
+    const allMoves = [];
+
+    for (let i = 0; i < 64; i++) {
+        const piece = source[i];
+        if (!piece || piece.color !== color) continue;
+        if (onlyFrom !== null && onlyFrom !== i) continue;
+
+        const pseudo = generatePseudoMoves(source, i);
+
+        for (const move of pseudo) {
+            const result = applyMove(source, move, false);
+
+            if (!isInCheck(result, color)) {
+                allMoves.push(move);
+            }
+        }
+    }
+
+    return allMoves;
+}
+
+function getLegalSmashes(source, color) {
+    const actions = [];
+
+    for (let i = 0; i < 64; i++) {
+        const piece = source[i];
+        if (!piece || piece.color !== color || piece.type !== "TANK") {
+            continue;
+        }
+
+        if (piece.cooldown > 0) continue;
+
+        const targets = tankSmashTargets(source, i);
+        if (targets.length === 0) continue;
+
+        const result = applySmash(source, i);
+
+        if (!isInCheck(result, color)) {
+            actions.push({ type: "smash", index: i, targets });
+        }
+    }
+
+    return actions;
+}
+
+/* -------------------- PROMOTION -------------------- */
+
+function promotionRank(color) {
+    return color === "w" ? 0 : 7;
+}
+
+function promotePiece(source, index, type) {
+    const piece = source[index];
+    if (!piece || piece.type !== "PAWN") return;
+
+    piece.type = type;
+    piece.cooldown = 0;
+}
+
+function evaluatePromotionChoice(source, index, color) {
+    let bestType = "QUEEN";
+    let bestScore = -Infinity;
+
+    for (const type of PROMOTION_TYPES) {
+        const test = cloneBoard(source);
+        promotePiece(test, index, type);
+
+        let score = VALUES[type] || 0;
+        const moves = generatePseudoMoves(test, index);
+
+        score += moves.length * 3;
+
+        for (const move of moves) {
+            const target = test[move.to];
+            if (target && target.color !== color) {
+                score += (VALUES[target.type] || 0) * 0.12;
+            }
+        }
+
+        if (isInCheck(test, opponent(color))) {
+            score += 30;
+        }
+
+        if (isInCheck(test, color)) {
+            score -= 1000;
+        }
+
+        if (score > bestScore) {
+            bestScore = score;
+            bestType = type;
+        }
+    }
+
+    return bestType;
+}
+
+function showPromotion(index, color) {
+    pendingPromotion = { index, color };
+
+    promotionChoices.innerHTML = "";
+
+    for (const type of PROMOTION_TYPES) {
+        const button = document.createElement("button");
+        button.className = "promotion-choice";
+        button.textContent = PIECE_NAMES[type];
+        button.addEventListener("click", () => {
+            finishPromotion(type);
+        });
+        promotionChoices.appendChild(button);
+    }
+
+    promotionModal.classList.remove("hidden");
+    promotionModal.style.display = "flex";
+}
+
+function finishPromotion(type) {
+    if (!pendingPromotion) return;
+
+    const { index, color } = pendingPromotion;
+    promotePiece(board, index, type);
+
+    pendingPromotion = null;
+    promotionModal.classList.add("hidden");
+    promotionModal.style.display = "none";
+
+    addHistory(`${color === "w" ? "White" : "Black"} promoted to ${PIECE_NAMES[type]}.`);
+
+    finishTurn();
+}
+
+/* -------------------- GAME TURN CONTROL -------------------- */
+
+function finishTurn() {
+    const previousTurn = currentTurn;
+
+    decrementCooldowns(board, previousTurn);
+    currentTurn = opponent(currentTurn);
+
+    selectedSquare = null;
     legalMoves = [];
-    render();
-  }
-}
+    chainContinuation = null;
 
-/* =========================================================
-   AI
-   ========================================================= */
+    renderBoard();
+    updateUI();
 
-function evaluateBoard(source, color) {
-  let score = 0;
+    const enemyPieces = countPieces(board, currentTurn);
 
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 8; c++) {
-      const piece = source[r][c];
-      if (!piece) continue;
-
-      let value = PIECES[piece.type].value;
-
-      if (piece.type === "TANK" && piece.smashCooldown === 0) {
-        value += 35;
-      }
-
-      if (piece.type === "SNIPER" && piece.sniperCooldown === 0) {
-        value += 25;
-      }
-
-      if (piece.type === "JESTER") {
-        value += (piece.color === "white" ? 6 - r : r - 1) * 8;
-      }
-
-      score += piece.color === color ? value : -value;
+    if (enemyPieces === 0) {
+        endGame(opponent(currentTurn), "The opposing side has no pieces remaining.");
+        return;
     }
-  }
 
-  return score;
+    const moves = getLegalMoves(board, currentTurn);
+    const smashes = getLegalSmashes(board, currentTurn);
+
+    if (isInCheck(board, currentTurn) && moves.length === 0 && smashes.length === 0) {
+        const survived = performSuccession(board, currentTurn);
+
+        if (!survived) {
+            endGame(opponent(currentTurn), "Royal Succession could not take place.");
+            return;
+        }
+
+        addHistory(`${currentTurn === "w" ? "White" : "Black"} activated Royal Succession.`);
+        renderBoard();
+        updateUI();
+    }
+
+    if (countPieces(board, currentTurn) === 0) {
+        endGame(opponent(currentTurn), "All opposing pieces have been captured.");
+        return;
+    }
+
+    if (gameMode === "ai" && currentTurn === "b" && !gameOver) {
+        setTimeout(makeAIMove, 450);
+    }
 }
 
-function minimax(source, depth, alpha, beta, color, maximizing) {
-  if (depth <= 0) {
-    return evaluateBoard(source, color);
-  }
+function addHistory(message) {
+    history.push(message);
+    if (moveHistory) {
+        moveHistory.innerHTML = history
+            .map(item => `<div class="history-item">${escapeHTML(item)}</div>`)
+            .join("");
+        moveHistory.scrollTop = moveHistory.scrollHeight;
+    }
+}
 
-  const movingColor = maximizing ? color : opponent(color);
-  const moves = legalMovesFor(movingColor, source);
+function escapeHTML(value) {
+    return String(value).replace(/[&<>"']/g, character => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#039;"
+    })[character]);
+}
 
-  if (!moves.length) {
-    return evaluateBoard(source, color);
-  }
+function endGame(winner, reason) {
+    gameOver = true;
 
-  if (maximizing) {
-    let best = -Infinity;
+    const winnerName = winner === "w" ? "White" : "Black";
 
-    for (const move of moves) {
-      const next = applyMoveToBoard(source, move);
-      const score = minimax(next, depth - 1, alpha, beta, color, false);
+    statusText.textContent = `${winnerName} wins!`;
+    showMessage(`${winnerName} wins!`, reason);
 
-      best = Math.max(best, score);
-      alpha = Math.max(alpha, best);
+    if (gameMode === "ai") {
+        updatePlayerRating(winner === "w");
+    }
+}
 
-      if (beta <= alpha) break;
+/* -------------------- RATING -------------------- */
+
+function updatePlayerRating(playerWon) {
+    const expected = 1 / (1 + Math.pow(10, (aiDifficulty.rating - playerRating) / 400));
+    const actual = playerWon ? 1 : 0;
+
+    playerRating = Math.round(
+        playerRating + 32 * (actual - expected)
+    );
+
+    addHistory(`Your approximate rating is now ${playerRating}.`);
+}
+
+/* -------------------- PLAYER INPUT -------------------- */
+
+function selectSquare(index) {
+    if (gameOver || aiThinking) return;
+    if (gameMode === "ai" && currentTurn === "b") return;
+
+    const piece = board[index];
+
+    if (chainContinuation !== null) {
+        if (piece && piece.color === currentTurn) {
+            selectedSquare = index;
+            legalMoves = getLegalMoves(board, currentTurn, index)
+                .filter(move => board[move.to]);
+            renderBoard();
+        } else {
+            attemptMove(index);
+        }
+        return;
+    }
+
+    if (selectedSquare === null) {
+        if (piece && piece.color === currentTurn) {
+            selectedSquare = index;
+            legalMoves = getLegalMoves(board, currentTurn, index);
+            renderBoard();
+        }
+        return;
+    }
+
+    if (selectedSquare === index) {
+        selectedSquare = null;
+        legalMoves = [];
+        renderBoard();
+        return;
+    }
+
+    const matchingMove = legalMoves.find(move => move.to === index);
+
+    if (matchingMove) {
+        executePlayerMove(matchingMove);
+        return;
+    }
+
+    if (piece && piece.color === currentTurn) {
+        selectedSquare = index;
+        legalMoves = getLegalMoves(board, currentTurn, index);
+        renderBoard();
+    } else {
+        selectedSquare = null;
+        legalMoves = [];
+        renderBoard();
+    }
+}
+
+function executePlayerMove(move) {
+    const movingPiece = board[move.from];
+    if (!movingPiece) return;
+
+    const wasChain = movingPiece.type === "CHAIN";
+    const captured = board[move.to];
+
+    board = applyMove(board, move, false);
+    lastMove = move;
+
+    addHistory(
+        `${movingPiece.color === "w" ? "White" : "Black"} ${PIECE_NAMES[movingPiece.type]}: ${squareName(Math.floor(move.from / 8), move.from % 8)} → ${squareName(Math.floor(move.to / 8), move.to % 8)}`
+    );
+
+    selectedSquare = null;
+    legalMoves = [];
+
+    if (
+        board[move.to] &&
+        board[move.to].type === "PAWN" &&
+        Math.floor(move.to / 8) === promotionRank(board[move.to].color)
+    ) {
+        if (gameMode === "ai" && board[move.to].color === "b") {
+            const choice = evaluatePromotionChoice(board, move.to, "b");
+            promotePiece(board, move.to, choice);
+            addHistory(`AI promoted to ${PIECE_NAMES[choice]}.`);
+        } else {
+            renderBoard();
+            showPromotion(move.to, board[move.to].color);
+            return;
+        }
+    }
+
+    renderBoard();
+
+    if (wasChain && captured) {
+        const followUps = getLegalMoves(board, currentTurn, move.to)
+            .filter(nextMove => board[nextMove.to]);
+
+        if (followUps.length > 0) {
+            chainContinuation = move.to;
+            selectedSquare = move.to;
+            legalMoves = followUps;
+            statusText.textContent = "Chain Knight: choose another capture!";
+            renderBoard();
+            return;
+        }
+    }
+
+    finishTurn();
+}
+
+/* -------------------- ABILITIES -------------------- */
+
+function useTankSmash(index) {
+    if (gameOver || aiThinking) return;
+
+    const tank = board[index];
+    if (!tank || tank.type !== "TANK" || tank.color !== currentTurn) return;
+
+    const actions = getLegalSmashes(board, currentTurn);
+    const action = actions.find(a => a.index === index);
+
+    if (!action) {
+        statusText.textContent = "That Tank cannot use Smash right now.";
+        return;
+    }
+
+    board = applySmash(board, index);
+
+    addHistory(`${currentTurn === "w" ? "White" : "Black"} Tank used SMASH.`);
+    renderBoard();
+    finishTurn();
+}
+
+function renderAbilityButtons() {
+    if (!abilityButtons) return;
+
+    abilityButtons.innerHTML = "";
+
+    if (selectedSquare === null) return;
+
+    const piece = board[selectedSquare];
+    if (!piece || piece.color !== currentTurn) return;
+
+    if (piece.type === "TANK") {
+        const button = document.createElement("button");
+        button.textContent = piece.cooldown > 0
+            ? `Smash: ${piece.cooldown} turns`
+            : "SMASH";
+
+        button.disabled = piece.cooldown > 0 ||
+            !getLegalSmashes(board, currentTurn).some(a => a.index === selectedSquare);
+
+        button.addEventListener("click", () => useTankSmash(selectedSquare));
+        abilityButtons.appendChild(button);
+    }
+
+    if (piece.type === "SNIPER") {
+        const button = document.createElement("button");
+        button.textContent = piece.cooldown > 0
+            ? `Sniper cooldown: ${piece.cooldown}`
+            : "Sniper ready";
+
+        button.disabled = true;
+        abilityButtons.appendChild(button);
+    }
+}
+
+/* -------------------- BOARD RENDERING -------------------- */
+
+function renderBoard() {
+    if (!boardElement) return;
+
+    boardElement.innerHTML = "";
+
+    for (let row = 0; row < 8; row++) {
+        for (let col = 0; col < 8; col++) {
+            const index = row * 8 + col;
+            const square = document.createElement("button");
+
+            square.type = "button";
+            square.className = "square " +
+                ((row + col) % 2 === 0 ? "light" : "dark");
+
+            if (selectedSquare === index) {
+                square.classList.add("selected");
+            }
+
+            const move = legalMoves.find(m => m.to === index);
+            if (move) {
+                square.classList.add(
+                    board[index] ? "capture-move" : "legal-move"
+                );
+            }
+
+            if (lastMove && (lastMove.from === index || lastMove.to === index)) {
+                square.classList.add("last-move");
+            }
+
+            const piece = board[index];
+
+            if (piece) {
+                const symbol = document.createElement("span");
+                symbol.className = `piece ${piece.color === "w" ? "white-piece" : "black-piece"}`;
+                symbol.textContent = SYMBOLS[piece.color][piece.type] || "?";
+                symbol.title = `${piece.color === "w" ? "White" : "Black"} ${PIECE_NAMES[piece.type]}`;
+
+                square.appendChild(symbol);
+
+                if (piece.cooldown > 0) {
+                    const cooldown = document.createElement("span");
+                    cooldown.className = "cooldown-indicator";
+                    cooldown.textContent = piece.cooldown;
+                    square.appendChild(cooldown);
+                }
+            }
+
+            square.addEventListener("click", () => selectSquare(index));
+            boardElement.appendChild(square);
+        }
+    }
+
+    renderAbilityButtons();
+}
+
+function updateUI() {
+    if (turnLabel) {
+        turnLabel.textContent = currentTurn === "w"
+            ? "White to move"
+            : "Black to move";
+    }
+
+    if (whiteLabel) {
+        whiteLabel.textContent = `White pieces: ${countPieces(board, "w")}`;
+    }
+
+    if (blackLabel) {
+        blackLabel.textContent = `Black pieces: ${countPieces(board, "b")}`;
+    }
+
+    if (selectedText) {
+        selectedText.textContent = selectedSquare === null
+            ? "Select a piece"
+            : `Selected: ${PIECE_NAMES[board[selectedSquare]?.type] || "Piece"}`;
+    }
+
+    if (!gameOver && statusText) {
+        if (isInCheck(board, currentTurn)) {
+            statusText.textContent = "King under attack! Protect your King.";
+        } else {
+            statusText.textContent = "Capture every enemy piece to win.";
+        }
+    }
+
+    renderAbilityButtons();
+}
+
+/* -------------------- AI EVALUATION -------------------- */
+
+function evaluateBoard(source) {
+    let score = 0;
+
+    for (const piece of source) {
+        if (!piece) continue;
+
+        const value = VALUES[piece.type] || 0;
+        score += piece.color === "b" ? value : -value;
+
+        if (piece.type === "SNIPER" && piece.cooldown === 0) {
+            score += piece.color === "b" ? 20 : -20;
+        }
+
+        if (piece.type === "TANK" && piece.cooldown === 0) {
+            score += piece.color === "b" ? 15 : -15;
+        }
+    }
+
+    if (isInCheck(source, "w")) score += 80;
+    if (isInCheck(source, "b")) score -= 80;
+
+    return score;
+}
+
+function getAllAIActions(source, color) {
+    const actions = getLegalMoves(source, color).map(move => ({
+        type: "move",
+        move
+    }));
+
+    for (const smash of getLegalSmashes(source, color)) {
+        actions.push({
+            type: "smash",
+            index: smash.index
+        });
+    }
+
+    return actions;
+}
+
+function applyAIAction(source, action) {
+    if (action.type === "smash") {
+        return applySmash(source, action.index);
+    }
+
+    const result = applyMove(source, action.move, true);
+    const piece = result[action.move.to];
+
+    if (
+        piece &&
+        piece.type === "PAWN" &&
+        Math.floor(action.move.to / 8) === promotionRank(piece.color)
+    ) {
+        const choice = evaluatePromotionChoice(result, action.move.to, piece.color);
+        promotePiece(result, action.move.to, choice);
+    }
+
+    return result;
+}
+
+function minimax(source, depth, maximizing, alpha, beta) {
+    if (depth <= 0) return evaluateBoard(source);
+
+    const color = maximizing ? "b" : "w";
+    const actions = getAllAIActions(source, color);
+
+    if (actions.length === 0) {
+        if (isInCheck(source, color)) {
+            return maximizing ? -9000 : 9000;
+        }
+        return evaluateBoard(source);
+    }
+
+    if (maximizing) {
+        let best = -Infinity;
+
+        for (const action of actions) {
+            const next = applyAIAction(source, action);
+            const score = minimax(next, depth - 1, false, alpha, beta);
+
+            best = Math.max(best, score);
+            alpha = Math.max(alpha, score);
+
+            if (beta <= alpha) break;
+        }
+
+        return best;
+    }
+
+    let best = Infinity;
+
+    for (const action of actions) {
+        const next = applyAIAction(source, action);
+        const score = minimax(next, depth - 1, true, alpha, beta);
+
+        best = Math.min(best, score);
+        beta = Math.min(beta, score);
+
+        if (beta <= alpha) break;
     }
 
     return best;
-  }
-
-  let best = Infinity;
-
-  for (const move of moves) {
-    const next = applyMoveToBoard(source, move);
-    const score = minimax(next, depth - 1, alpha, beta, color, true);
-
-    best = Math.min(best, score);
-    beta = Math.min(beta, best);
-
-    if (beta <= alpha) break;
-  }
-
-  return best;
 }
 
 function chooseAIMove() {
-  const moves = legalMovesFor("black");
+    const actions = getAllAIActions(board, "b");
+    if (actions.length === 0) return null;
 
-  if (!moves.length) return null;
+    let bestAction = null;
+    let bestScore = -Infinity;
 
-  const depth = AI_LEVELS[aiLevel].depth;
-  let bestScore = -Infinity;
-  let bestMoves = [];
+    const depth = aiDifficulty.depth;
 
-  for (const move of moves) {
-    const next = applyMoveToBoard(board, move);
+    for (const action of actions) {
+        const next = applyAIAction(board, action);
+        let score = minimax(next, depth - 1, false, -Infinity, Infinity);
 
-    const score = minimax(
-      next,
-      depth - 1,
-      -Infinity,
-      Infinity,
-      "black",
-      false
-    );
+        score += Math.random() * (
+            aiDifficulty.name === "Beginner" ? 100 :
+            aiDifficulty.name === "Wannabe" ? 55 :
+            aiDifficulty.name === "Intermediate" ? 25 :
+            aiDifficulty.name === "Pro" ? 8 : 2
+        );
 
-    const noise = aiLevel === 0
-      ? Math.random() * 400
-      : aiLevel === 1
-        ? Math.random() * 220
-        : aiLevel === 2
-          ? Math.random() * 100
-          : aiLevel === 3
-            ? Math.random() * 35
-            : Math.random() * 8;
-
-    const finalScore = score + noise;
-
-    if (finalScore > bestScore) {
-      bestScore = finalScore;
-      bestMoves = [move];
-    } else if (finalScore === bestScore) {
-      bestMoves.push(move);
+        if (score > bestScore) {
+            bestScore = score;
+            bestAction = action;
+        }
     }
-  }
 
-  return bestMoves[Math.floor(Math.random() * bestMoves.length)];
+    return bestAction;
 }
 
 function makeAIMove() {
-  if (gameOver || turn !== "black") return;
+    if (gameOver || currentTurn !== "b" || aiThinking) return;
 
-  const move = chooseAIMove();
+    aiThinking = true;
+    statusText.textContent = `${aiDifficulty.name} AI is thinking...`;
 
-  if (!move) {
-    if (isInCheck("black")) {
-      royalSuccession("black");
-    } else {
-      showMessage(
-        "No legal moves",
-        "The AI has no legal move. The game remains unfinished under the current no-stalemate rule."
-      );
+    setTimeout(() => {
+        const action = chooseAIMove();
+
+        if (!action) {
+            aiThinking = false;
+
+            if (isInCheck(board, "b")) {
+                const survived = performSuccession(board, "b");
+                if (!survived) {
+                    endGame("w", "The AI could not complete Royal Succession.");
+                    return;
+                }
+            }
+
+            finishTurn();
+            return;
+        }
+
+        if (action.type === "smash") {
+            const tank = board[action.index];
+            board = applySmash(board, action.index);
+
+            addHistory("Black Tank used SMASH.");
+            renderBoard();
+
+            aiThinking = false;
+            finishTurn();
+            return;
+        }
+
+        const move = action.move;
+        const movingPiece = board[move.from];
+
+        if (!movingPiece) {
+            aiThinking = false;
+            return;
+        }
+
+        const captured = board[move.to];
+
+        board = applyMove(board, move, false);
+        lastMove = move;
+
+        addHistory(
+            `Black ${PIECE_NAMES[movingPiece.type]}: ${squareName(Math.floor(move.from / 8), move.from % 8)} → ${squareName(Math.floor(move.to / 8), move.to % 8)}`
+        );
+
+        if (
+            board[move.to] &&
+            board[move.to].type === "PAWN" &&
+            Math.floor(move.to / 8) === 7
+        ) {
+            const choice = evaluatePromotionChoice(board, move.to, "b");
+            promotePiece(board, move.to, choice);
+            addHistory(`AI promoted to ${PIECE_NAMES[choice]}.`);
+        }
+
+        renderBoard();
+        aiThinking = false;
+
+        if (movingPiece.type === "CHAIN" && captured) {
+            const followUps = getLegalMoves(board, "b", move.to)
+                .filter(nextMove => board[nextMove.to]);
+
+            if (followUps.length > 0) {
+                const nextCapture = followUps[Math.floor(Math.random() * followUps.length)];
+                chainContinuation = move.to;
+
+                setTimeout(() => {
+                    if (gameOver) return;
+
+                    const chainPiece = board[nextCapture.from];
+                    const chainCaptured = board[nextCapture.to];
+
+                    board = applyMove(board, nextCapture, false);
+                    lastMove = nextCapture;
+
+                    addHistory("Black Chain Knight continued its capture.");
+                    renderBoard();
+
+                    if (
+                        chainPiece &&
+                        chainPiece.type === "CHAIN" &&
+                        chainCaptured
+                    ) {
+                        const more = getLegalMoves(board, "b", nextCapture.to)
+                            .filter(nextMove => board[nextMove.to]);
+
+                        if (more.length > 0) {
+                            chainContinuation = nextCapture.to;
+                            const extra = more[0];
+
+                            const extraPiece = board[extra.from];
+                            board = applyMove(board, extra, false);
+
+                            addHistory("Black Chain Knight made another capture.");
+                            renderBoard();
+                        }
+                    }
+
+                    chainContinuation = null;
+                    finishTurn();
+                }, 350);
+
+                return;
+            }
+        }
+
+        finishTurn();
+    }, 250);
+}
+
+/* -------------------- MENU NAVIGATION -------------------- */
+
+function showScreen(screen) {
+    for (const element of [
+        homeScreen,
+        difficultyScreen,
+        gameScreen,
+        rulesScreen
+    ]) {
+        if (!element) continue;
+        element.classList.add("hidden");
+        element.style.display = "none";
     }
-    render();
-    return;
-  }
 
-  performMove(move);
+    if (!screen) return;
+
+    screen.classList.remove("hidden");
+    screen.style.display = "flex";
 }
 
-/* =========================================================
-   GAME END AND MESSAGES
-   ========================================================= */
+function startGame(mode, difficulty = null) {
+    gameMode = mode;
+    aiDifficulty = difficulty || DIFFICULTIES[0];
 
-function endGame(winner, reason) {
-  gameOver = true;
+    board = createStartingBoard();
+    currentTurn = "w";
+    selectedSquare = null;
+    legalMoves = [];
+    gameOver = false;
+    pendingPromotion = null;
+    chainContinuation = null;
+    moveNumber = 1;
+    history = [];
+    lastMove = null;
+    aiThinking = false;
 
-  if (gameMode === "ai") {
-    updateRating(winner === "white" ? 1 : 0);
-  }
+    hideMessage();
 
-  showMessage(
-    winner.toUpperCase() + " WINS!",
-    reason
-  );
+    if (promotionModal) {
+        promotionModal.classList.add("hidden");
+        promotionModal.style.display = "none";
+    }
 
-  render();
+    if (moveHistory) moveHistory.innerHTML = "";
+
+    showScreen(gameScreen);
+    renderBoard();
+    updateUI();
+
+    addHistory("New game started.");
+
+    if (gameMode === "ai") {
+        addHistory(`Playing against ${aiDifficulty.name} AI (${aiDifficulty.rating} target rating).`);
+    }
 }
 
-function showMessage(title, message) {
-  $("messageTitle").textContent = title;
-  $("messageBody").textContent = message;
-  $("messageModal").classList.remove("hidden");
+if (passPlayButton) {
+    passPlayButton.addEventListener("click", () => {
+        startGame("pass");
+    });
 }
 
-function updateRating(result) {
-  const opponentRating = AI_LEVELS[aiLevel].rating;
-  const expected = 1 / (
-    1 + Math.pow(10, (opponentRating - playerRating) / 400)
-  );
-
-  const k = 32;
-  playerRating = Math.max(
-    100,
-    Math.round(playerRating + k * (result - expected))
-  );
-
-  localStorage.setItem("chess2Rating", playerRating);
+if (aiButton) {
+    aiButton.addEventListener("click", () => {
+        showScreen(difficultyScreen);
+    });
 }
 
-/* =========================================================
-   GAME START AND RESET
-   ========================================================= */
-
-function startGame(mode, level = 0) {
-  gameMode = mode;
-  aiLevel = level;
-
-  board = makeStartingBoard();
-  turn = "white";
-  selected = null;
-  legalMoves = [];
-  moveHistory = [];
-  gameOver = false;
-  pendingPromotion = null;
-  chainContinuation = null;
-  lastMove = null;
-  ratedGameStart = playerRating;
-
-  $("promotionModal").classList.add("hidden");
-  $("messageModal").classList.add("hidden");
-
-  showScreen("gameScreen");
-  render();
+if (backButton) {
+    backButton.addEventListener("click", () => {
+        showScreen(homeScreen);
+    });
 }
 
-function showScreen(id) {
-  document.querySelectorAll(".screen").forEach(screen => {
-    screen.classList.add("hidden");
-  });
-
-  $(id).classList.remove("hidden");
+if (leaveGameButton) {
+    leaveGameButton.addEventListener("click", () => {
+        gameOver = true;
+        aiThinking = false;
+        showScreen(homeScreen);
+    });
 }
 
-function resetGame() {
-  startGame(gameMode, aiLevel);
+if (homeButton) {
+    homeButton.addEventListener("click", () => {
+        gameOver = true;
+        aiThinking = false;
+        showScreen(homeScreen);
+    });
 }
 
-/* =========================================================
-   MENU BUTTONS
-   ========================================================= */
+if (rulesButton) {
+    rulesButton.addEventListener("click", () => {
+        showScreen(rulesScreen);
+    });
+}
 
-$("passPlayButton").addEventListener("click", () => {
-  startGame("pass");
-});
+if (rulesBackButton) {
+    rulesBackButton.addEventListener("click", () => {
+        showScreen(homeScreen);
+    });
+}
 
-$("aiButton").addEventListener("click", () => {
-  showScreen("difficultyScreen");
-});
+if (newGameButton) {
+    newGameButton.addEventListener("click", () => {
+        startGame(gameMode, aiDifficulty);
+    });
+}
 
-$("backButton").addEventListener("click", () => {
-  showScreen("homeScreen");
-});
+if (messageClose) {
+    messageClose.addEventListener("click", hideMessage);
+}
 
-document.querySelectorAll(".difficulty").forEach(button => {
-  button.addEventListener("click", () => {
-    startGame("ai", Number(button.dataset.level));
-  });
-});
+/* -------------------- DIFFICULTY BUTTONS -------------------- */
 
-$("homeButton").addEventListener("click", () => {
-  if (!gameOver && $("gameScreen").classList.contains("hidden") === false) {
-    showMessage(
-      "Leave game?",
-      "Use the Menu button inside the game to return to the main menu."
-    );
-    return;
-  }
+function setupDifficultyButtons() {
+    if (!difficultyScreen) return;
 
-  showScreen("homeScreen");
-});
+    const existing = difficultyScreen.querySelectorAll("[data-difficulty]");
 
-$("leaveGameButton").addEventListener("click", () => {
-  showScreen("homeScreen");
-});
+    existing.forEach(button => {
+        button.addEventListener("click", () => {
+            const index = Number(button.dataset.difficulty);
+            const difficulty = DIFFICULTIES[index];
 
-$("newGameButton").addEventListener("click", resetGame);
+            if (difficulty) {
+                startGame("ai", difficulty);
+            }
+        });
+    });
 
-$("rulesButton").addEventListener("click", () => {
-  showScreen("rulesScreen");
-});
+    if (existing.length === 0) {
+        const container = document.createElement("div");
+        container.className = "difficulty-options";
 
-$("rulesBackButton").addEventListener("click", () => {
-  showScreen("homeScreen");
-});
+        DIFFICULTIES.forEach((difficulty, index) => {
+            const button = document.createElement("button");
+            button.textContent = `${difficulty.name} — ${difficulty.rating}`;
+            button.dataset.difficulty = index;
+            button.addEventListener("click", () => {
+                startGame("ai", difficulty);
+            });
+            container.appendChild(button);
+        });
 
-$("messageClose").addEventListener("click", () => {
-  $("messageModal").classList.add("hidden");
-});
+        difficultyScreen.appendChild(container);
+    }
+}
 
-/* =========================================================
-   INITIAL DISPLAY
-   ========================================================= */
+/* -------------------- INITIALISE -------------------- */
 
-showScreen("homeScreen");
-console.log("Chess2 game engine loaded.");
-
+setupDifficultyButtons();
+showScreen(homeScreen);
