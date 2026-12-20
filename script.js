@@ -2444,3 +2444,638 @@ document.getElementById("puzzleBackButton")
 /* =========================================================
    END OF CHESS2 SCRIPT
    ========================================================= */
+
+/* =========================================================
+   CHESS2 UPGRADE
+   Puzzle Menu Styling + Procedural Puzzle Generator
+   + No-Moves Royal Succession
+   ========================================================= */
+
+/* -------------------- PUZZLE MENU DESIGN -------------------- */
+
+const puzzleUpgradeStyle = document.createElement("style");
+
+puzzleUpgradeStyle.textContent = `
+    #puzzleMenuScreen {
+        position: relative;
+        overflow: hidden;
+        min-height: 70vh;
+        border-radius: 22px;
+        background:
+            radial-gradient(circle at 15% 10%, rgba(129,182,76,.22), transparent 35%),
+            radial-gradient(circle at 90% 90%, rgba(207,169,76,.16), transparent 35%),
+            linear-gradient(145deg, #252923, #171a17 70%, #252b22);
+        border: 1px solid rgba(190,164,93,.35);
+        box-shadow: 0 15px 45px rgba(0,0,0,.4);
+    }
+
+    #puzzleMenuScreen h1 {
+        color: #f0d58a;
+        font-size: clamp(30px, 7vw, 44px);
+        text-shadow: 0 3px 12px rgba(0,0,0,.6);
+        margin-bottom: 0;
+    }
+
+    #puzzleMenuScreen p {
+        color: #c8c9bd;
+        text-align: center;
+        max-width: 330px;
+        line-height: 1.5;
+    }
+
+    #puzzleMenuScreen button {
+        width: min(100%, 330px);
+        min-height: 64px;
+        padding: 14px 20px;
+        border-radius: 15px;
+        border: 1px solid rgba(255,255,255,.13);
+        color: #fff;
+        font-size: 17px;
+        font-weight: 800;
+        letter-spacing: .3px;
+        cursor: pointer;
+        background: linear-gradient(135deg, #527b38, #304d2c);
+        box-shadow:
+            0 5px 0 #20351e,
+            0 9px 18px rgba(0,0,0,.28);
+        transition: transform .15s, filter .15s, box-shadow .15s;
+    }
+
+    #puzzleMenuScreen button:hover {
+        filter: brightness(1.18);
+        transform: translateY(-2px);
+    }
+
+    #puzzleMenuScreen button:active {
+        transform: translateY(3px);
+        box-shadow: 0 2px 0 #20351e;
+    }
+
+    #dailyPuzzleButton {
+        background: linear-gradient(135deg, #b18b3e, #806027) !important;
+        box-shadow: 0 5px 0 #533d1b, 0 9px 18px rgba(0,0,0,.28) !important;
+    }
+
+    #infinitePuzzleButton {
+        background: linear-gradient(135deg, #527fba, #304e7c) !important;
+        box-shadow: 0 5px 0 #203653, 0 9px 18px rgba(0,0,0,.28) !important;
+    }
+
+    #puzzleMenuBack {
+        background: linear-gradient(135deg, #494b49, #303230) !important;
+        box-shadow: 0 5px 0 #202120, 0 9px 18px rgba(0,0,0,.28) !important;
+    }
+
+    #puzzleGameScreen {
+        background: linear-gradient(145deg, #252923, #191c19);
+        border: 1px solid rgba(190,164,93,.25);
+        border-radius: 18px;
+        box-shadow: 0 12px 35px rgba(0,0,0,.3);
+    }
+
+    #puzzleGameScreen h2 {
+        color: #f0d58a;
+        margin-bottom: 2px;
+    }
+
+    #puzzleStatus {
+        color: #e1e4d9;
+        text-align: center;
+        max-width: 440px;
+        line-height: 1.5;
+    }
+
+    #puzzleGameScreen #puzzleControls button,
+    #puzzleBackButton {
+        border: 1px solid rgba(255,255,255,.15);
+        border-radius: 11px;
+        padding: 12px 20px;
+        color: white;
+        font-weight: bold;
+        background: linear-gradient(135deg, #527b38, #304d2c);
+        box-shadow: 0 4px 0 #20351e;
+    }
+
+    #puzzleGameScreen #puzzleBoard {
+        border: 5px solid #343a30;
+        border-radius: 7px;
+        overflow: hidden;
+        box-shadow: 0 12px 30px rgba(0,0,0,.4);
+    }
+`;
+
+document.head.appendChild(puzzleUpgradeStyle);
+
+puzzleMenuScreen.id = "puzzleMenuScreen";
+puzzleGameScreen.id = "puzzleGameScreen";
+
+/* Add icons and subtitles to the existing puzzle buttons. */
+
+document.getElementById("dailyPuzzleButton").innerHTML =
+    "♟ &nbsp; Daily Challenge";
+
+document.getElementById("infinitePuzzleButton").innerHTML =
+    "∞ &nbsp; Infinite Puzzles";
+
+document.getElementById("puzzleMenuBack").textContent =
+    "← Back to Home";
+
+/* -------------------- PROCEDURAL PUZZLE GENERATOR -------------------- */
+
+/*
+    This is a local puzzle-generation algorithm.
+    It creates new board positions rather than repeatedly
+    selecting the original two hard-coded positions.
+*/
+
+function puzzleRandomInt(min, max, random) {
+    return Math.floor(random() * (max - min + 1)) + min;
+}
+
+function puzzleRandomSquare(random, occupied) {
+    for (let attempt = 0; attempt < 150; attempt++) {
+        const index = puzzleRandomInt(0, 63, random);
+
+        if (!occupied.has(index)) {
+            occupied.add(index);
+            return index;
+        }
+    }
+
+    return -1;
+}
+
+function puzzleQueenCanReach(source, from, to) {
+    return generatePseudoMoves(source, from)
+        .some(move => move.to === to);
+}
+
+function generateProceduralMidgame(random) {
+    const position = Array(64).fill(null);
+    const occupied = new Set();
+
+    const queenSquare = puzzleRandomSquare(random, occupied);
+    const whiteKingSquare = puzzleRandomSquare(random, occupied);
+    const blackKingSquare = puzzleRandomSquare(random, occupied);
+
+    if (
+        queenSquare < 0 ||
+        whiteKingSquare < 0 ||
+        blackKingSquare < 0
+    ) return null;
+
+    position[queenSquare] = makePiece("QUEEN", "w");
+    position[whiteKingSquare] = makePiece("KING", "w");
+    position[blackKingSquare] = makePiece("KING", "b");
+
+    const possibleTargets = generatePseudoMoves(position, queenSquare)
+        .filter(move => {
+            const target = move.to;
+            return !position[target] && target !== whiteKingSquare;
+        });
+
+    if (!possibleTargets.length) return null;
+
+    const chosen = possibleTargets[
+        puzzleRandomInt(0, possibleTargets.length - 1, random)
+    ];
+
+    const enemyTypes = [
+        "ROOK", "BISHOP", "KNIGHT",
+        "DRAGON", "SNIPER", "TANK", "QUEEN"
+    ];
+
+    const targetType = enemyTypes[
+        puzzleRandomInt(0, enemyTypes.length - 1, random)
+    ];
+
+    position[chosen.to] = makePiece(targetType, "b");
+
+    // Add a few extra pieces to make the position feel like a real game.
+    const extraTypes = ["PAWN", "PAWN", "KNIGHT", "BISHOP", "ROOK"];
+
+    for (let i = 0; i < puzzleRandomInt(1, 4, random); i++) {
+        const square = puzzleRandomSquare(random, occupied);
+
+        if (square < 0 || position[square]) continue;
+
+        const type = extraTypes[
+            puzzleRandomInt(0, extraTypes.length - 1, random)
+        ];
+
+        position[square] = makePiece(type, random() < 0.5 ? "w" : "b");
+    }
+
+    return {
+        board: position,
+        kind: "midgame",
+        solution: {
+            from: queenSquare,
+            to: chosen.to
+        },
+        targetName: PIECE_NAMES[targetType]
+    };
+}
+
+function generateProceduralEndgame(random) {
+    const position = Array(64).fill(null);
+    const occupied = new Set();
+
+    const queenSquare = puzzleRandomSquare(random, occupied);
+    const whiteKingSquare = puzzleRandomSquare(random, occupied);
+    const blackKingSquare = puzzleRandomSquare(random, occupied);
+
+    if (
+        queenSquare < 0 ||
+        whiteKingSquare < 0 ||
+        blackKingSquare < 0
+    ) return null;
+
+    position[queenSquare] = makePiece("QUEEN", "w");
+    position[whiteKingSquare] = makePiece("KING", "w");
+    position[blackKingSquare] = makePiece("KING", "b");
+
+    const sequence = [];
+    let currentQueenSquare = queenSquare;
+
+    const enemyTypes = ["BISHOP", "ROOK", "KNIGHT", "TANK", "SNIPER"];
+
+    for (let step = 0; step < 2; step++) {
+        const possible = generatePseudoMoves(position, currentQueenSquare)
+            .filter(move => !position[move.to]);
+
+        if (!possible.length) return null;
+
+        const chosen = possible[
+            puzzleRandomInt(0, possible.length - 1, random)
+        ];
+
+        const type = enemyTypes[
+            puzzleRandomInt(0, enemyTypes.length - 1, random)
+        ];
+
+        position[chosen.to] = makePiece(type, "b");
+
+        sequence.push({
+            from: currentQueenSquare,
+            to: chosen.to
+        });
+
+        currentQueenSquare = chosen.to;
+    }
+
+    // The final target is the Black King.
+    const finalMoves = generatePseudoMoves(position, currentQueenSquare)
+        .filter(move => move.to === blackKingSquare);
+
+    if (!finalMoves.length) return null;
+
+    sequence.push({
+        from: currentQueenSquare,
+        to: blackKingSquare
+    });
+
+    return {
+        board: position,
+        kind: "endgame",
+        sequence
+    };
+}
+
+/* Replace the old generator. */
+
+generatePuzzle = function(seed) {
+    const random = makePuzzleRandom(seed);
+
+    for (let attempt = 0; attempt < 80; attempt++) {
+        const generated = random() < 0.5
+            ? generateProceduralMidgame(random)
+            : generateProceduralEndgame(random);
+
+        if (!generated) continue;
+
+        // Confirm the first move is actually available.
+        if (generated.kind === "midgame") {
+            const moves = generatePseudoMoves(
+                generated.board,
+                generated.solution.from
+            );
+
+            if (!moves.some(move =>
+                move.to === generated.solution.to
+            )) continue;
+        } else {
+            let valid = true;
+            let testBoard = cloneBoard(generated.board);
+
+            for (const move of generated.sequence) {
+                if (
+                    !testBoard[move.from] ||
+                    !testBoard[move.to] ||
+                    testBoard[move.to].color !== "b" ||
+                    !generatePseudoMoves(testBoard, move.from)
+                        .some(item => item.to === move.to)
+                ) {
+                    valid = false;
+                    break;
+                }
+
+                testBoard = applyMove(testBoard, move, false, false);
+            }
+
+            if (!valid) continue;
+        }
+
+        return generated;
+    }
+
+    // Safe fallback if a random position fails validation.
+    return createMidgamePuzzle();
+};
+
+/* -------------------- VAGUE PUZZLE TITLES -------------------- */
+
+const originalStartPuzzle = startPuzzle;
+
+startPuzzle = function(mode) {
+    originalStartPuzzle(mode);
+
+    if (!puzzleState) return;
+
+    const heading = document.getElementById("puzzleHeading");
+
+    if (heading) {
+        heading.textContent = mode === "daily"
+            ? "Find the Best Move"
+            : "A New Challenge";
+    }
+
+    setPuzzleInstruction();
+};
+
+setPuzzleInstruction = function() {
+    const p = puzzleState;
+
+    if (!p) return;
+
+    const status = document.getElementById("puzzleStatus");
+
+    if (!status) return;
+
+    if (p.kind === "midgame") {
+        status.textContent =
+            "Find the best move. Look carefully at the position.";
+    } else {
+        status.textContent =
+            "Find a way to win. Think about the order of your captures.";
+    }
+};
+
+/* -------------------- PUZZLE VALIDATION UPDATE -------------------- */
+
+finishPuzzleMove = function(move = null) {
+    const p = puzzleState;
+
+    if (!p || p.solved) return;
+
+    decrementCooldowns(p.board, "w");
+
+    p.chainAt = null;
+    p.selected = null;
+    p.moves = [];
+
+    if (p.kind === "midgame") {
+        const solution = p.solution;
+
+        if (
+            move &&
+            move.from === solution.from &&
+            move.to === solution.to
+        ) {
+            solvePuzzle("You found the winning move!");
+            return;
+        }
+
+        resetPuzzle("Not quite. Look for the strongest capture.");
+        return;
+    }
+
+    const expected = p.sequence[p.sequenceIndex];
+
+    if (
+        expected &&
+        move &&
+        move.from === expected.from &&
+        move.to === expected.to
+    ) {
+        p.sequenceIndex++;
+
+        if (p.sequenceIndex >= p.sequence.length) {
+            solvePuzzle("You found the winning sequence!");
+            return;
+        }
+
+        document.getElementById("puzzleStatus").textContent =
+            p.sequenceIndex === p.sequence.length - 1
+                ? "One final capture remains. Find it!"
+                : "Good move. Keep going.";
+
+        renderPuzzleBoard();
+        return;
+    }
+
+    resetPuzzle("That wasn't the intended move. Try again.");
+};
+
+/* Fix Tank Smash puzzle moves so they are validated too. */
+
+const originalPuzzleRender = renderPuzzleBoard;
+
+renderPuzzleBoard = function() {
+    originalPuzzleRender();
+
+    const p = puzzleState;
+    if (!p || p.solved) return;
+
+    const controls = document.getElementById("puzzleControls");
+
+    if (!controls) return;
+
+    const smashButton = [...controls.querySelectorAll("button")]
+        .find(button => button.textContent === "SMASH");
+
+    if (smashButton) {
+        smashButton.onclick = null;
+
+        const selected = p.selected;
+        const action = getPuzzleSmashes(p.board)
+            .find(item => item.index === selected);
+
+        smashButton.addEventListener("click", () => {
+            if (!action || p.solved) return;
+
+            const targets = action.targets.slice();
+
+            p.board = applySmash(p.board, selected, false);
+
+            const expected = p.kind === "midgame"
+                ? p.solution
+                : p.sequence[p.sequenceIndex];
+
+            const matches = expected &&
+                expected.from === selected &&
+                targets.includes(expected.to);
+
+            if (matches && p.kind === "midgame") {
+                solvePuzzle("You found the winning Smash!");
+            } else {
+                resetPuzzle("That wasn't the intended tactic. Try again.");
+            }
+        });
+    }
+};
+
+/* -------------------- INFINITE PUZZLE PROGRESSION -------------------- */
+
+const originalSolvePuzzle = solvePuzzle;
+
+solvePuzzle = function(message) {
+    originalSolvePuzzle(message);
+
+    if (puzzleMode !== "infinite") return;
+
+    const controls = document.getElementById("puzzleControls");
+    if (!controls) return;
+
+    const next = [...controls.querySelectorAll("button")]
+        .find(button => button.textContent === "Next Puzzle");
+
+    if (next) {
+        next.textContent = "Generate Next Puzzle ∞";
+    }
+};
+
+/* -------------------- ROYAL SUCCESSION: NO-MOVE RULE -------------------- */
+
+/*
+    If a side has no legal moves or Smash actions:
+    1. Remove its current King, if it has one.
+    2. Promote its nearest Pawn to King.
+    3. If it has no Pawns, promote its nearest friendly piece.
+    4. If it has no pieces, the opponent wins.
+    5. If the successor also has no available actions, the opponent wins.
+*/
+
+function hasAnyAvailableAction(source, color) {
+    return (
+        getLegalMoves(source, color).length > 0 ||
+        getLegalSmashes(source, color).length > 0
+    );
+}
+
+function resolveNoMoveSuccession(color) {
+    if (hasAnyAvailableAction(board, color)) {
+        return "has-moves";
+    }
+
+    const oldKing = getKing(board, color);
+
+    if (oldKing !== -1) {
+        board[oldKing] = null;
+    }
+
+    const succeeded = performSuccession(board, color);
+
+    if (!succeeded) {
+        endGame(
+            opponent(color),
+            `${color === "w" ? "White" : "Black"} has no available moves or pieces to succeed the King.`
+        );
+
+        return "game-over";
+    }
+
+    addHistory(
+        `${color === "w" ? "White" : "Black"} had no available moves. Royal Succession took place.`
+    );
+
+    renderBoard();
+    updateUI();
+
+    if (!hasAnyAvailableAction(board, color)) {
+        endGame(
+            opponent(color),
+            `${color === "w" ? "White" : "Black"} could not continue after Royal Succession.`
+        );
+
+        return "game-over";
+    }
+
+    statusText.textContent =
+        `${color === "w" ? "White" : "Black"} has a new King!`;
+
+    return "succeeded";
+}
+
+/* Replace finishTurn so it checks for a side with no actions. */
+
+finishTurn = function() {
+    const previousTurn = currentTurn;
+
+    decrementCooldowns(board, previousTurn);
+    currentTurn = opponent(currentTurn);
+
+    selectedSquare = null;
+    legalMoves = [];
+    chainContinuation = null;
+
+    if (countPieces(board, currentTurn) === 0) {
+        endGame(
+            opponent(currentTurn),
+            "The opposing side has no pieces remaining."
+        );
+        return;
+    }
+
+    const successionResult = resolveNoMoveSuccession(currentTurn);
+
+    if (successionResult === "game-over") return;
+
+    renderBoard();
+    updateUI();
+
+    if (passPlayTimerEnabled) {
+        updateClockUI();
+    }
+
+    if (gameMode === "ai" && currentTurn === "b" && !gameOver) {
+        setTimeout(makeAIMove, 450);
+    }
+};
+
+/* AI no-move check: attempt succession instead of simply passing. */
+
+const originalMakeAIMove = makeAIMove;
+
+makeAIMove = function() {
+    if (gameOver || currentTurn !== "b" || aiThinking) return;
+
+    if (!hasAnyAvailableAction(board, "b")) {
+        const result = resolveNoMoveSuccession("b");
+
+        if (result === "succeeded") {
+            setTimeout(makeAIMove, 450);
+        }
+
+        return;
+    }
+
+    originalMakeAIMove();
+};
+
+/* Repaint the puzzle menu after all upgrades. */
+
+puzzleMenuScreen.style.display = "none";
+puzzleGameScreen.style.display = "none";
+
+console.log("Chess2 visual, puzzle-generation and succession upgrades loaded.");
