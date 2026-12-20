@@ -1,11 +1,12 @@
 "use strict";
 // SUPABASE CONNECTION
-const SUPABASE_URL = 
-    "https://ejnpfsgvrymmgpzgjlnu.supabase.co"
-    "PASTE_YOUR_PROJECT_URL_HERE";
-const SUPABASE_KEY = 
-    "sb_publishable_thjkBTqQbWJg4AkARb7H1g_s_GmwvlL"
-    "PASTE_YOUR_PUBLISHABLE_KEY_HERE";
+/* ================= SUPABASE CONNECTION ================= */
+
+const SUPABASE_URL = "https://ejnpfsgvrymmgpzgjlnu.supabase.co";
+
+// Put your existing Supabase publishable key here.
+const SUPABASE_KEY = "sb_publishable_thjkBTqQbWJg4AkARb7H1g_s_GmwvlL";
+
 const supabaseClient = window.supabase.createClient(
     SUPABASE_URL,
     SUPABASE_KEY
