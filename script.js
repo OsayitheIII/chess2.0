@@ -2908,3 +2908,771 @@ puzzleMenuScreen.style.display = "none";
 puzzleGameScreen.style.display = "none";
 
 console.log("Chess2 complete integrated script loaded.");
+
+
+/* =========================================================
+   CHESS2 ONLINE MULTIPLAYER + ACCOUNTS + CLOUD SAVES
+   Add this section to the VERY BOTTOM of script.js
+   ========================================================= */
+
+let onlineUser = null;
+let onlineRoom = null;
+let onlineColor = null;
+let onlineChannel = null;
+let onlineBusy = false;
+
+/* -------------------- ONLINE UI -------------------- */
+
+const onlineStyle = document.createElement("style");
+
+onlineStyle.textContent = `
+#onlineMenu {
+    display:flex;
+    flex-direction:column;
+    gap:12px;
+    width:min(100%,420px);
+    margin:18px auto;
+    padding:18px;
+    background:#262421;
+    color:white;
+    border:1px solid #81b64c;
+    border-radius:16px;
+}
+#onlineMenu input {
+    width:100%;
+    box-sizing:border-box;
+    padding:13px;
+    border-radius:8px;
+    border:1px solid #777;
+    background:#383630;
+    color:white;
+    font-size:16px;
+}
+#onlineMenu button {
+    padding:13px;
+    border:0;
+    border-radius:9px;
+    background:#81b64c;
+    color:#17200f;
+    font-weight:bold;
+    cursor:pointer;
+}
+#onlineMenu button.secondary {
+    background:#454640;
+    color:white;
+}
+#onlineStatus {
+    min-height:22px;
+    color:#d9d9d9;
+    text-align:center;
+}
+#onlineRoomCode {
+    font-size:25px;
+    letter-spacing:4px;
+    text-align:center;
+    color:#f0d58a;
+    font-weight:bold;
+}
+`;
+
+document.head.appendChild(onlineStyle);
+
+const onlineMenu = document.createElement("section");
+
+onlineMenu.id = "onlineMenu";
+
+onlineMenu.innerHTML = `
+    <h2>🌐 Chess2 Online</h2>
+
+    <div id="onlineAccountArea">
+        <input id="onlineEmail" type="email"
+            placeholder="Email address" autocomplete="email">
+
+        <input id="onlinePassword" type="password"
+            placeholder="Password" autocomplete="current-password">
+
+        <input id="onlineUsername" type="text"
+            placeholder="Username (for new accounts)">
+
+        <button id="onlineRegister">Create Account</button>
+        <button id="onlineLogin" class="secondary">Log In</button>
+    </div>
+
+    <div id="onlineLoggedIn" style="display:none">
+        <p id="onlineWelcome"></p>
+
+        <button id="createOnlineRoom">Create Online Game</button>
+
+        <input id="joinRoomCode"
+            placeholder="Enter room code"
+            maxlength="8">
+
+        <button id="joinOnlineRoom">Join Game</button>
+
+        <div id="onlineRoomCode"></div>
+
+        <button id="onlineSaveButton" class="secondary">
+            Save Game to Cloud
+        </button>
+
+        <button id="onlineLoadButton" class="secondary">
+            Load Cloud Save
+        </button>
+
+        <button id="onlineLogout" class="secondary">
+            Log Out
+        </button>
+    </div>
+
+    <p id="onlineStatus">Log in to play online.</p>
+`;
+
+if (homeScreen) {
+    homeScreen.appendChild(onlineMenu);
+}
+
+/* -------------------- ONLINE STATUS -------------------- */
+
+function onlineMessage(message) {
+    const element = document.getElementById("onlineStatus");
+
+    if (element) element.textContent = message;
+}
+
+/* -------------------- ACCOUNT REGISTRATION -------------------- */
+
+document.getElementById("onlineRegister")
+.addEventListener("click", async () => {
+    if (onlineBusy) return;
+
+    const email = document.getElementById("onlineEmail").value.trim();
+    const password = document.getElementById("onlinePassword").value;
+    const username = document.getElementById("onlineUsername").value.trim();
+
+    if (!email || !password || !username) {
+        onlineMessage("Enter your email, password and username.");
+        return;
+    }
+
+    if (password.length < 8) {
+        onlineMessage("Your password must have at least 8 characters.");
+        return;
+    }
+
+    onlineBusy = true;
+    onlineMessage("Creating your account...");
+
+    try {
+        const { data, error } = await supabaseClient.auth.signUp({
+            email,
+            password,
+            options: {
+                data: { username }
+            }
+        });
+
+        if (error) throw error;
+
+        if (data.session) {
+            onlineUser = data.user;
+            updateOnlineAccountUI();
+            onlineMessage("Account created successfully!");
+        } else {
+            onlineMessage(
+                "Account created. Check your email to confirm it, then log in."
+            );
+        }
+
+    } catch (error) {
+        onlineMessage(error.message);
+    } finally {
+        onlineBusy = false;
+    }
+});
+
+/* -------------------- LOGIN -------------------- */
+
+document.getElementById("onlineLogin")
+.addEventListener("click", async () => {
+    if (onlineBusy) return;
+
+    const email = document.getElementById("onlineEmail").value.trim();
+    const password = document.getElementById("onlinePassword").value;
+
+    if (!email || !password) {
+        onlineMessage("Enter your email and password.");
+        return;
+    }
+
+    onlineBusy = true;
+    onlineMessage("Logging in...");
+
+    try {
+        const { data, error } =
+            await supabaseClient.auth.signInWithPassword({
+                email,
+                password
+            });
+
+        if (error) throw error;
+
+        onlineUser = data.user;
+
+        updateOnlineAccountUI();
+
+        onlineMessage("Welcome back!");
+
+    } catch (error) {
+        onlineMessage(error.message);
+    } finally {
+        onlineBusy = false;
+    }
+});
+
+/* -------------------- ACCOUNT UI -------------------- */
+
+function updateOnlineAccountUI() {
+    const account = document.getElementById("onlineAccountArea");
+    const loggedIn = document.getElementById("onlineLoggedIn");
+    const welcome = document.getElementById("onlineWelcome");
+
+    if (!onlineUser) {
+        account.style.display = "flex";
+        account.style.flexDirection = "column";
+        loggedIn.style.display = "none";
+        return;
+    }
+
+    account.style.display = "none";
+    loggedIn.style.display = "flex";
+    loggedIn.style.flexDirection = "column";
+    loggedIn.style.gap = "12px";
+
+    const username =
+        onlineUser.user_metadata?.username ||
+        onlineUser.email;
+
+    welcome.textContent = `Logged in as ${username}`;
+}
+
+/* -------------------- SESSION RESTORE -------------------- */
+
+async function restoreOnlineSession() {
+    try {
+        const { data, error } =
+            await supabaseClient.auth.getSession();
+
+        if (error) throw error;
+
+        onlineUser = data.session?.user || null;
+
+        updateOnlineAccountUI();
+
+    } catch (error) {
+        onlineMessage("Session error: " + error.message);
+    }
+}
+
+restoreOnlineSession();
+
+supabaseClient.auth.onAuthStateChange((event, session) => {
+    onlineUser = session?.user || null;
+    updateOnlineAccountUI();
+});
+
+/* -------------------- ROOM CLEANUP -------------------- */
+
+function stopOnlineListener() {
+    if (onlineChannel) {
+        supabaseClient.removeChannel(onlineChannel);
+        onlineChannel = null;
+    }
+}
+
+function leaveOnlineRoom() {
+    stopOnlineListener();
+
+    onlineRoom = null;
+    onlineColor = null;
+
+    onlineMessage("You left the online game.");
+}
+
+/* -------------------- START ONLINE BOARD -------------------- */
+
+function startOnlineBoard(room, color) {
+    stopClock();
+
+    onlineRoom = room;
+    onlineColor = color;
+
+    gameMode = "online";
+    passPlayTimerEnabled = false;
+    clockDisplay.style.display = "none";
+
+    board = room.board_state
+        ? room.board_state.map(piece => piece ? { ...piece } : null)
+        : createStartingBoard();
+
+    currentTurn = room.current_turn || "w";
+
+    history = Array.isArray(room.move_history)
+        ? [...room.move_history]
+        : [];
+
+    selectedSquare = null;
+    legalMoves = [];
+    chainContinuation = null;
+    pendingPromotion = null;
+    gameOver = false;
+    aiThinking = false;
+    lastMove = null;
+
+    hideMessage();
+
+    if (promotionModal) {
+        promotionModal.classList.add("hidden");
+        promotionModal.style.display = "none";
+    }
+
+    if (resignModal) {
+        resignModal.classList.add("hidden");
+        resignModal.style.display = "none";
+    }
+
+    if (moveHistory) {
+        moveHistory.innerHTML = "";
+    }
+
+    showScreen(gameScreen);
+    setGameTab("board");
+
+    renderBoard();
+    updateUI();
+
+    addHistory(
+        `Online game started. You are ${color === "w" ? "White" : "Black"}.`
+    );
+
+    onlineMessage(
+        `Connected! You are playing as ${color === "w" ? "White" : "Black"}.`
+    );
+}
+
+/* -------------------- CREATE ROOM -------------------- */
+
+document.getElementById("createOnlineRoom")
+.addEventListener("click", async () => {
+    if (!onlineUser) {
+        onlineMessage("Log in first.");
+        return;
+    }
+
+    if (onlineBusy) return;
+
+    onlineBusy = true;
+    onlineMessage("Creating your room...");
+
+    try {
+        const roomCode = Math.random()
+            .toString(36)
+            .substring(2, 8)
+            .toUpperCase();
+
+        const { data, error } = await supabaseClient
+            .from("game_rooms")
+            .insert({
+                room_code: roomCode,
+                host_id: onlineUser.id,
+                guest_id: null,
+                status: "waiting",
+                board_state: createStartingBoard(),
+                current_turn: "w",
+                move_history: [],
+                updated_by: onlineUser.id
+            })
+            .select()
+            .single();
+
+        if (error) throw error;
+
+        onlineRoom = data;
+        onlineColor = "w";
+
+        document.getElementById("onlineRoomCode").textContent =
+            `ROOM: ${roomCode}`;
+
+        onlineMessage("Waiting for another player to join...");
+
+        listenToOnlineRoom();
+
+    } catch (error) {
+        onlineMessage("Could not create room: " + error.message);
+    } finally {
+        onlineBusy = false;
+    }
+});
+
+/* -------------------- JOIN ROOM -------------------- */
+
+document.getElementById("joinOnlineRoom")
+.addEventListener("click", async () => {
+    if (!onlineUser) {
+        onlineMessage("Log in first.");
+        return;
+    }
+
+    if (onlineBusy) return;
+
+    const code = document.getElementById("joinRoomCode")
+        .value.trim().toUpperCase();
+
+    if (!code) {
+        onlineMessage("Enter a room code.");
+        return;
+    }
+
+    onlineBusy = true;
+    onlineMessage("Joining room...");
+
+    try {
+        const { data, error } = await supabaseClient.rpc(
+            "join_game_room",
+            { p_room_code: code }
+        );
+
+        if (error) throw error;
+
+        const room = Array.isArray(data) ? data[0] : data;
+
+        if (!room) throw new Error("Room not found.");
+
+        onlineRoom = room;
+        onlineColor = "b";
+
+        startOnlineBoard(room, "b");
+
+        listenToOnlineRoom();
+
+    } catch (error) {
+        onlineMessage("Could not join: " + error.message);
+    } finally {
+        onlineBusy = false;
+    }
+});
+
+/* -------------------- REAL-TIME ROOM LISTENER -------------------- */
+
+function listenToOnlineRoom() {
+    if (!onlineRoom || !onlineUser) return;
+
+    stopOnlineListener();
+
+    const roomId = onlineRoom.id;
+
+    onlineChannel = supabaseClient
+        .channel("chess2-room-" + roomId)
+
+        .on(
+            "postgres_changes",
+            {
+                event: "UPDATE",
+                schema: "public",
+                table: "game_rooms",
+                filter: `id=eq.${roomId}`
+            },
+            payload => {
+                const room = payload.new;
+
+                if (!room) return;
+
+                onlineRoom = room;
+
+                // Host begins playing when the guest joins.
+                if (
+                    room.status === "playing" &&
+                    gameMode !== "online"
+                ) {
+                    onlineColor =
+                        room.host_id === onlineUser.id ? "w" : "b";
+
+                    startOnlineBoard(room, onlineColor);
+                    return;
+                }
+
+                // Ignore our own database updates.
+                if (room.updated_by === onlineUser.id) return;
+
+                if (room.status === "finished") {
+                    gameOver = true;
+                    stopClock();
+                    onlineMessage("The online game has finished.");
+                    return;
+                }
+
+                if (room.status !== "playing") return;
+
+                if (gameMode !== "online") return;
+
+                board = room.board_state.map(
+                    piece => piece ? { ...piece } : null
+                );
+
+                currentTurn = room.current_turn;
+
+                history = Array.isArray(room.move_history)
+                    ? [...room.move_history]
+                    : [];
+
+                selectedSquare = null;
+                legalMoves = [];
+                chainContinuation = null;
+
+                if (moveHistory) {
+                    moveHistory.innerHTML = "";
+                }
+
+                renderBoard();
+                updateUI();
+
+                onlineMessage("Opponent's move received.");
+            }
+        )
+        .subscribe(status => {
+            if (status === "SUBSCRIBED") {
+                onlineMessage("Connected to online room.");
+            }
+
+            if (status === "CHANNEL_ERROR") {
+                onlineMessage("Connection problem. Check your internet.");
+            }
+        });
+}
+
+/* -------------------- SYNCHRONISE MOVES -------------------- */
+
+async function syncOnlineRoom() {
+    if (
+        gameMode !== "online" ||
+        !onlineRoom ||
+        !onlineUser ||
+        !onlineColor
+    ) return;
+
+    try {
+        const { error } = await supabaseClient
+            .from("game_rooms")
+            .update({
+                board_state: board,
+                current_turn: currentTurn,
+                move_history: history,
+                updated_by: onlineUser.id,
+                updated_at: new Date().toISOString(),
+                status: gameOver ? "finished" : "playing"
+            })
+            .eq("id", onlineRoom.id);
+
+        if (error) {
+            onlineMessage("Move sync failed: " + error.message);
+        }
+
+    } catch (error) {
+        onlineMessage("Connection error while syncing.");
+    }
+}
+
+/* -------------------- ONLINE MOVE PERMISSION -------------------- */
+
+const originalOnlineSelectSquare = selectSquare;
+
+selectSquare = function(index) {
+    if (gameMode === "online") {
+        if (currentTurn !== onlineColor) {
+            onlineMessage("Wait for your opponent's move.");
+            return;
+        }
+
+        if (gameOver) return;
+    }
+
+    originalOnlineSelectSquare(index);
+};
+
+/* -------------------- SYNC AFTER EACH TURN -------------------- */
+
+const originalOnlineFinishTurn = finishTurn;
+
+finishTurn = function() {
+    originalOnlineFinishTurn();
+
+    if (gameMode === "online") {
+        syncOnlineRoom();
+    }
+};
+
+/* -------------------- SYNC GAME END -------------------- */
+
+const originalOnlineEndGame = endGame;
+
+endGame = function(winner, reason) {
+    originalOnlineEndGame(winner, reason);
+
+    if (gameMode === "online") {
+        syncOnlineRoom();
+    }
+};
+
+/* -------------------- CLOUD SAVE -------------------- */
+
+document.getElementById("onlineSaveButton")
+.addEventListener("click", async () => {
+    if (!onlineUser) {
+        onlineMessage("Log in first.");
+        return;
+    }
+
+    if (!board.length) {
+        onlineMessage("There is no game to save.");
+        return;
+    }
+
+    try {
+        onlineMessage("Saving your game...");
+
+        const saveData = {
+            board_state: board,
+            current_turn: currentTurn,
+            move_history: history,
+            game_mode: gameMode,
+            saved_at: new Date().toISOString()
+        };
+
+        const { error } = await supabaseClient
+            .from("player_saves")
+            .upsert({
+                user_id: onlineUser.id,
+                save_data: saveData,
+                updated_at: new Date().toISOString()
+            });
+
+        if (error) throw error;
+
+        onlineMessage("Game saved to the cloud!");
+
+    } catch (error) {
+        onlineMessage("Save failed: " + error.message);
+    }
+});
+
+/* -------------------- CLOUD LOAD -------------------- */
+
+document.getElementById("onlineLoadButton")
+.addEventListener("click", async () => {
+    if (!onlineUser) {
+        onlineMessage("Log in first.");
+        return;
+    }
+
+    try {
+        onlineMessage("Loading cloud save...");
+
+        const { data, error } = await supabaseClient
+            .from("player_saves")
+            .select("save_data")
+            .eq("user_id", onlineUser.id)
+            .maybeSingle();
+
+        if (error) throw error;
+
+        if (!data || !data.save_data) {
+            onlineMessage("No cloud save found.");
+            return;
+        }
+
+        const save = data.save_data;
+
+        if (
+            !Array.isArray(save.board_state) ||
+            save.board_state.length !== 64
+        ) {
+            throw new Error("The saved board is invalid.");
+        }
+
+        leaveOnlineRoom();
+
+        stopClock();
+
+        board = save.board_state.map(
+            piece => piece ? { ...piece } : null
+        );
+
+        currentTurn = save.current_turn === "b" ? "b" : "w";
+
+        history = Array.isArray(save.move_history)
+            ? save.move_history
+            : [];
+
+        gameMode = "pass";
+        gameOver = false;
+        selectedSquare = null;
+        legalMoves = [];
+        chainContinuation = null;
+        lastMove = null;
+
+        if (moveHistory) {
+            moveHistory.innerHTML = "";
+        }
+
+        showScreen(gameScreen);
+        setGameTab("board");
+
+        renderBoard();
+        updateUI();
+
+        onlineMessage("Cloud save loaded!");
+
+    } catch (error) {
+        onlineMessage("Load failed: " + error.message);
+    }
+});
+
+/* -------------------- LOGOUT -------------------- */
+
+document.getElementById("onlineLogout")
+.addEventListener("click", async () => {
+    try {
+        leaveOnlineRoom();
+
+        const { error } = await supabaseClient.auth.signOut();
+
+        if (error) throw error;
+
+        onlineUser = null;
+        updateOnlineAccountUI();
+
+        onlineMessage("You have logged out.");
+
+    } catch (error) {
+        onlineMessage("Logout failed: " + error.message);
+    }
+});
+
+/* -------------------- ONLINE LEAVE BUTTON -------------------- */
+
+if (leaveGameButton) {
+    leaveGameButton.addEventListener("click", () => {
+        if (gameMode === "online") {
+            leaveOnlineRoom();
+        }
+    });
+}
+
+if (homeButton) {
+    homeButton.addEventListener("click", () => {
+        if (gameMode === "online") {
+            leaveOnlineRoom();
+        }
+    });
+}
+
+console.log("Chess2 online multiplayer system loaded.");
