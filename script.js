@@ -4356,6 +4356,7 @@ async function createRandomMatchRoom() {
             current_turn: "w",
             move_history: [],
             updated_by: onlineUser.id,
+            white_username: onlineUser.user_metadata?.username || onlineUser.email?.split("@")[0] || "White",
 
             category: category,
             time_control: time.label,
@@ -5080,12 +5081,24 @@ updateUI = function() {
 
 const patchedStartOnlineBoard = startOnlineBoard;
 startOnlineBoard = function(room, color) {
-    const myColor = room.host_id === onlineUser?.id ? "w" : "b";
+    // Random matchmaking already determines the colours: the queue creator
+    // is White and the player who claims the queue entry is Black. Preserve
+    // that explicit assignment instead of recalculating it from room.host_id.
+    const suppliedColor = color === "w" || color === "b" ? color : null;
+    const myColor = activeRandomMatch && suppliedColor
+        ? suppliedColor
+        : (room.host_id === onlineUser?.id ? "w" : "b");
+
     if (room.white_username) onlinePlayers.w = room.white_username;
     if (room.black_username) onlinePlayers.b = room.black_username;
+
     if (onlineUser) {
-        onlinePlayers[myColor] = onlineUser.user_metadata?.username || onlineUser.email?.split("@")[0] || "You";
+        onlinePlayers[myColor] =
+            onlineUser.user_metadata?.username ||
+            onlineUser.email?.split("@")[0] ||
+            (myColor === "w" ? "White" : "Black");
     }
+
     patchedStartOnlineBoard(room, myColor);
     onlineColor = myColor;
     updateUI();
@@ -5114,15 +5127,46 @@ finishTurn = function() {
 const patchedJoinRandomMatch = joinRandomMatch;
 joinRandomMatch = async function(queueEntry) {
     await patchedJoinRandomMatch(queueEntry);
-    if (onlineRoom && onlineUser) {
-        const myName = onlineUser.user_metadata?.username || onlineUser.email?.split("@")[0] || "Black";
-        onlinePlayers.b = myName;
-        await supabaseClient.from("game_rooms").update({
+
+    // Only publish the playing state after this client has actually joined
+    // the room as Black. Check the database result so the host is not left
+    // waiting silently if the update is rejected.
+    if (
+        !onlineRoom ||
+        !onlineUser ||
+        !activeRandomMatch ||
+        onlineColor !== "b" ||
+        onlineRoom.id !== activeRandomMatch.roomId
+    ) return;
+
+    const myName =
+        onlineUser.user_metadata?.username ||
+        onlineUser.email?.split("@")[0] ||
+        "Black";
+
+    onlinePlayers.b = myName;
+
+    const { data: playingRoom, error } = await supabaseClient
+        .from("game_rooms")
+        .update({
             status: "playing",
             guest_id: onlineUser.id,
             black_username: myName,
             updated_by: onlineUser.id
-        }).eq("id", onlineRoom.id);
-        updateUI();
+        })
+        .eq("id", onlineRoom.id)
+        .select()
+        .single();
+
+    if (error) {
+        console.error("Could not activate random match:", error);
+        matchmakingMessage(
+            "Joined the room, but the match could not start. " +
+            "Please cancel and search again."
+        );
+        return;
     }
+
+    onlineRoom = playingRoom;
+    updateUI();
 };
