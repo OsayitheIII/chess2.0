@@ -3913,3 +3913,1145 @@ updatePlayerRating = function(playerWon) {
 console.log(
     "Chess2 automatic account saving and persistent ELO loaded."
 );
+/* =========================================================
+   CHESS2 — RANDOM ONLINE MATCHMAKING
+   Bullet / Blitz / Rapid
+   Separate ELO + Timed Online Games
+   ========================================================= */
+
+const CHESS2_MATCH_TYPES = {
+    Bullet: {
+        times: [
+            { label: "1 Minute", base: 60, increment: 0 },
+            { label: "1 + 2", base: 60, increment: 2 },
+            { label: "2 Minutes", base: 120, increment: 0 }
+        ],
+        ratingKey: "bulletElo"
+    },
+
+    Blitz: {
+        times: [
+            { label: "3 Minutes", base: 180, increment: 0 },
+            { label: "3 + 2", base: 180, increment: 2 },
+            { label: "5 Minutes", base: 300, increment: 0 }
+        ],
+        ratingKey: "blitzElo"
+    },
+
+    Rapid: {
+        times: [
+            { label: "7 Minutes", base: 420, increment: 0 },
+            { label: "7 + 2", base: 420, increment: 2 },
+            { label: "10 Minutes", base: 600, increment: 0 }
+        ],
+        ratingKey: "rapidElo"
+    }
+};
+
+/* -------------------- SEPARATE ELO RATINGS -------------------- */
+
+let chess2CategoryRatings = {
+    bulletElo: 300,
+    blitzElo: 300,
+    rapidElo: 300
+};
+
+let chess2CategoryLoaded = false;
+
+let activeRandomMatch = null;
+let matchmakingActive = false;
+let matchmakingInterval = null;
+let matchmakingStartedAt = 0;
+let matchmakingSearching = false;
+
+let onlineClockState = {
+    w: 60,
+    b: 60
+};
+
+let onlineClockStartedAt = null;
+let onlineClockInterval = null;
+let onlineClockBase = 60;
+let onlineClockIncrement = 0;
+
+/* -------------------- RATING HELPERS -------------------- */
+
+function getCategoryRating(category) {
+    const key = CHESS2_MATCH_TYPES[category]?.ratingKey;
+
+    return key ? chess2CategoryRatings[key] : 300;
+}
+
+function updateCategoryRating(category, won, opponentRating) {
+    const key = CHESS2_MATCH_TYPES[category]?.ratingKey;
+
+    if (!key) return;
+
+    const ownRating = chess2CategoryRatings[key];
+
+    const expected = 1 / (
+        1 + Math.pow(10, (opponentRating - ownRating) / 400)
+    );
+
+    const actual = won ? 1 : 0;
+
+    const change = Math.round(32 * (actual - expected));
+
+    chess2CategoryRatings[key] = Math.max(
+        100,
+        ownRating + change
+    );
+
+    updateCategoryRatingUI();
+
+    saveCategoryRatings();
+}
+
+/* -------------------- AUTOMATIC RATING SAVING -------------------- */
+
+async function saveCategoryRatings() {
+    if (!onlineUser || !chess2CategoryLoaded) return;
+
+    try {
+        const { data, error } =
+            await supabaseClient.auth.updateUser({
+                data: {
+                    chess2_bullet_elo: chess2CategoryRatings.bulletElo,
+                    chess2_blitz_elo: chess2CategoryRatings.blitzElo,
+                    chess2_rapid_elo: chess2CategoryRatings.rapidElo
+                }
+            });
+
+        if (error) throw error;
+
+        if (data.user) {
+            onlineUser = data.user;
+        }
+
+    } catch (error) {
+        console.error("Category ELO saving failed:", error);
+        onlineMessage("Could not save your category ratings.");
+    }
+}
+
+const previousLoadChess2Profile = loadChess2Profile;
+
+loadChess2Profile = async function(user) {
+    if (!user) {
+        chess2CategoryLoaded = false;
+        return;
+    }
+
+    await previousLoadChess2Profile(user);
+
+    const metadata = user.user_metadata || {};
+
+    chess2CategoryRatings = {
+        bulletElo: Number(metadata.chess2_bullet_elo) || 300,
+        blitzElo: Number(metadata.chess2_blitz_elo) || 300,
+        rapidElo: Number(metadata.chess2_rapid_elo) || 300
+    };
+
+    chess2CategoryLoaded = true;
+
+    updateCategoryRatingUI();
+
+    // Initialise new category ratings in the account automatically.
+    if (
+        metadata.chess2_bullet_elo === undefined ||
+        metadata.chess2_blitz_elo === undefined ||
+        metadata.chess2_rapid_elo === undefined
+    ) {
+        saveCategoryRatings();
+    }
+};
+
+/* -------------------- MATCHMAKING UI -------------------- */
+
+const matchmakingStyle = document.createElement("style");
+
+matchmakingStyle.textContent = `
+#chess2Matchmaking {
+    width:min(100%,440px);
+    margin:14px auto;
+    padding:18px;
+    box-sizing:border-box;
+    background:#262421;
+    color:white;
+    border:1px solid #81b64c;
+    border-radius:16px;
+    display:flex;
+    flex-direction:column;
+    gap:12px;
+}
+
+#chess2Matchmaking h2 {
+    color:#f0d58a;
+    text-align:center;
+    margin:0;
+}
+
+#chess2Matchmaking h3 {
+    margin:5px 0;
+    color:#d9d9d9;
+}
+
+#chess2Matchmaking button,
+#chess2Matchmaking select {
+    padding:13px;
+    border-radius:9px;
+    border:0;
+    font-weight:bold;
+    font-size:15px;
+    cursor:pointer;
+}
+
+#chess2Matchmaking button {
+    background:#81b64c;
+    color:#17200f;
+}
+
+#chess2Matchmaking button.secondary {
+    background:#454640;
+    color:white;
+}
+
+#chess2Matchmaking button:disabled {
+    opacity:.45;
+    cursor:not-allowed;
+}
+
+#chess2Matchmaking select {
+    background:#383630;
+    color:white;
+    border:1px solid #777;
+}
+
+#chess2RatingCards {
+    display:grid;
+    grid-template-columns:repeat(3,1fr);
+    gap:7px;
+}
+
+.chess2-rating-card {
+    padding:10px 4px;
+    border-radius:9px;
+    background:#383630;
+    text-align:center;
+    font-size:12px;
+}
+
+.chess2-rating-card strong {
+    display:block;
+    color:#f0d58a;
+    font-size:20px;
+    margin-top:5px;
+}
+
+#chess2MatchStatus {
+    min-height:35px;
+    text-align:center;
+    color:#d9d9d9;
+    line-height:1.5;
+}
+
+#chess2OnlineClock {
+    display:none;
+    justify-content:space-around;
+    gap:12px;
+    padding:12px;
+    margin:8px auto;
+    background:#262421;
+    border:1px solid #81b64c;
+    border-radius:10px;
+    color:white;
+    font-size:19px;
+    font-weight:bold;
+    width:min(100%,380px);
+}
+
+.chess2-clock-active {
+    color:#9bc66a;
+}
+
+.chess2-clock-expired {
+    color:#ff6969;
+}
+`;
+
+document.head.appendChild(matchmakingStyle);
+
+const matchmakingMenu = document.createElement("section");
+
+matchmakingMenu.id = "chess2Matchmaking";
+
+matchmakingMenu.innerHTML = `
+    <h2>♛ Random Matchmaking</h2>
+
+    <div id="chess2RatingCards">
+        <div class="chess2-rating-card">
+            Bullet
+            <strong id="bulletRating">300</strong>
+        </div>
+
+        <div class="chess2-rating-card">
+            Blitz
+            <strong id="blitzRating">300</strong>
+        </div>
+
+        <div class="chess2-rating-card">
+            Rapid
+            <strong id="rapidRating">300</strong>
+        </div>
+    </div>
+
+    <h3>Choose category</h3>
+
+    <select id="matchCategory">
+        <option value="Bullet">Bullet</option>
+        <option value="Blitz">Blitz</option>
+        <option value="Rapid">Rapid</option>
+    </select>
+
+    <h3>Choose time control</h3>
+
+    <select id="matchTimeControl"></select>
+
+    <button id="findRandomMatch">
+        FIND RANDOM OPPONENT
+    </button>
+
+    <button id="cancelRandomMatch" class="secondary"
+        style="display:none">
+        CANCEL MATCHMAKING
+    </button>
+
+    <div id="chess2MatchStatus">
+        Choose your category and time control.
+    </div>
+`;
+
+if (homeScreen) {
+    homeScreen.appendChild(matchmakingMenu);
+}
+
+/* -------------------- RATING DISPLAY -------------------- */
+
+function updateCategoryRatingUI() {
+    const bullet = document.getElementById("bulletRating");
+    const blitz = document.getElementById("blitzRating");
+    const rapid = document.getElementById("rapidRating");
+
+    if (bullet) {
+        bullet.textContent = chess2CategoryRatings.bulletElo;
+    }
+
+    if (blitz) {
+        blitz.textContent = chess2CategoryRatings.blitzElo;
+    }
+
+    if (rapid) {
+        rapid.textContent = chess2CategoryRatings.rapidElo;
+    }
+}
+
+/* -------------------- TIME CONTROL SELECTION -------------------- */
+
+const matchCategorySelect =
+    document.getElementById("matchCategory");
+
+const matchTimeSelect =
+    document.getElementById("matchTimeControl");
+
+function updateMatchTimeOptions() {
+    const category = matchCategorySelect.value;
+
+    const settings = CHESS2_MATCH_TYPES[category];
+
+    matchTimeSelect.innerHTML = "";
+
+    settings.times.forEach((time, index) => {
+        const option = document.createElement("option");
+
+        option.value = String(index);
+        option.textContent = time.label;
+
+        matchTimeSelect.appendChild(option);
+    });
+}
+
+matchCategorySelect.addEventListener(
+    "change",
+    updateMatchTimeOptions
+);
+
+updateMatchTimeOptions();
+
+function matchmakingMessage(message) {
+    const element = document.getElementById("chess2MatchStatus");
+
+    if (element) element.textContent = message;
+}
+
+/* -------------------- MATCHMAKING CLEANUP -------------------- */
+
+function stopMatchmakingSearch() {
+    matchmakingActive = false;
+    matchmakingSearching = false;
+
+    if (matchmakingInterval !== null) {
+        clearInterval(matchmakingInterval);
+        matchmakingInterval = null;
+    }
+
+    const findButton = document.getElementById("findRandomMatch");
+    const cancelButton = document.getElementById("cancelRandomMatch");
+
+    if (findButton) findButton.style.display = "block";
+    if (cancelButton) cancelButton.style.display = "none";
+}
+
+async function cancelRandomMatch() {
+    stopMatchmakingSearch();
+
+    if (onlineUser) {
+        try {
+            await supabaseClient
+                .from("matchmaking_queue")
+                .delete()
+                .eq("user_id", onlineUser.id)
+                .eq("status", "waiting");
+        } catch (error) {
+            console.error("Queue cancellation failed:", error);
+        }
+    }
+
+    matchmakingMessage("Matchmaking cancelled.");
+}
+
+/* -------------------- CREATE RANDOM MATCH ROOM -------------------- */
+
+async function createRandomMatchRoom() {
+    const category = activeRandomMatch.category;
+    const time = activeRandomMatch.time;
+
+    const roomCode = Math.random()
+        .toString(36)
+        .substring(2, 8)
+        .toUpperCase();
+
+    const initialClock = {
+        w: time.base,
+        b: time.base
+    };
+
+    const { data, error } = await supabaseClient
+        .from("game_rooms")
+        .insert({
+            room_code: roomCode,
+            host_id: onlineUser.id,
+            guest_id: null,
+            status: "waiting",
+            board_state: createStartingBoard(),
+            current_turn: "w",
+            move_history: [],
+            updated_by: onlineUser.id,
+
+            category: category,
+            time_control: time.label,
+            base_seconds: time.base,
+            increment_seconds: time.increment,
+            clock_state: initialClock,
+            turn_started_at: new Date().toISOString(),
+
+            white_rating: getCategoryRating(category),
+            black_rating: null
+        })
+        .select()
+        .single();
+
+    if (error) throw error;
+
+    onlineRoom = data;
+    onlineColor = "w";
+
+    activeRandomMatch.roomCode = roomCode;
+    activeRandomMatch.roomId = data.id;
+    activeRandomMatch.opponentRating = null;
+
+    const { error: queueError } = await supabaseClient
+        .from("matchmaking_queue")
+        .insert({
+            user_id: onlineUser.id,
+            room_code: roomCode,
+            category: category,
+            time_control: time.label,
+            rating: getCategoryRating(category),
+            status: "waiting"
+        });
+
+    if (queueError) {
+        await supabaseClient
+            .from("game_rooms")
+            .delete()
+            .eq("id", data.id);
+
+        throw queueError;
+    }
+
+    listenToOnlineRoom();
+
+    matchmakingMessage(
+        `Searching for a ${category} opponent... Your ELO: ` +
+        getCategoryRating(category)
+    );
+}
+
+/* -------------------- JOIN MATCH FOUND -------------------- */
+
+async function joinRandomMatch(queueEntry) {
+    if (!matchmakingActive || matchmakingSearching) return;
+
+    matchmakingSearching = true;
+
+    try {
+        const { data: claimed, error: claimError } =
+            await supabaseClient
+                .from("matchmaking_queue")
+                .update({
+                    status: "claimed",
+                    matched_user_id: onlineUser.id,
+                    matched_rating: getCategoryRating(
+                        activeRandomMatch.category
+                    )
+                })
+                .eq("id", queueEntry.id)
+                .eq("status", "waiting")
+                .select()
+                .maybeSingle();
+
+        if (claimError) throw claimError;
+
+        if (!claimed) {
+            matchmakingSearching = false;
+            return;
+        }
+
+        const { data, error } = await supabaseClient.rpc(
+            "join_game_room",
+            {
+                p_room_code: queueEntry.room_code
+            }
+        );
+
+        if (error) throw error;
+
+        const room = Array.isArray(data) ? data[0] : data;
+
+        if (!room) throw new Error("Could not join the room.");
+
+        activeRandomMatch.roomCode = queueEntry.room_code;
+        activeRandomMatch.roomId = room.id;
+        activeRandomMatch.opponentRating = queueEntry.rating;
+
+        onlineColor = "b";
+        onlineRoom = room;
+
+        // Save the second player's rating and initial clock data.
+        const { data: updatedRoom, error: updateError } =
+            await supabaseClient
+                .from("game_rooms")
+                .update({
+                    black_rating: getCategoryRating(
+                        activeRandomMatch.category
+                    ),
+                    updated_by: onlineUser.id
+                })
+                .eq("id", room.id)
+                .select()
+                .single();
+
+        if (updateError) throw updateError;
+
+        onlineRoom = updatedRoom;
+
+        stopMatchmakingSearch();
+
+        startOnlineBoard(updatedRoom, "b");
+
+        startMatchClock(updatedRoom);
+
+        listenToOnlineRoom();
+
+    } catch (error) {
+        console.error("Match joining failed:", error);
+
+        matchmakingMessage(
+            "Could not join that match. Searching again..."
+        );
+
+        matchmakingSearching = false;
+    }
+}
+
+/* -------------------- SEARCH FOR OPPONENT -------------------- */
+
+async function searchForRandomOpponent() {
+    if (!matchmakingActive || matchmakingSearching) return;
+
+    if (Date.now() - matchmakingStartedAt >= 60000) {
+        await cancelRandomMatch();
+
+        matchmakingMessage(
+            "Matchmaking cancelled — No players found."
+        );
+
+        return;
+    }
+
+    matchmakingSearching = true;
+
+    try {
+        const category = activeRandomMatch.category;
+        const rating = getCategoryRating(category);
+
+        // Search within 200 ELO of the current rating.
+        const { data, error } = await supabaseClient
+            .from("matchmaking_queue")
+            .select("*")
+            .eq("category", category)
+            .eq("time_control", activeRandomMatch.time.label)
+            .eq("status", "waiting")
+            .neq("user_id", onlineUser.id)
+            .gte("rating", Math.max(100, rating - 200))
+            .lte("rating", rating + 200)
+            .order("created_at", { ascending: true })
+            .limit(10);
+
+        if (error) throw error;
+
+        matchmakingSearching = false;
+
+        if (data && data.length) {
+            await joinRandomMatch(data[0]);
+            return;
+        }
+
+        matchmakingMessage(
+            `Searching for a ${category} opponent... ` +
+            `Your ELO: ${rating}`
+        );
+
+    } catch (error) {
+        matchmakingSearching = false;
+
+        console.error("Matchmaking search failed:", error);
+
+        matchmakingMessage(
+            "Connection problem while searching for opponents."
+        );
+    }
+}
+
+/* -------------------- START MATCHMAKING -------------------- */
+
+async function startRandomMatchmaking() {
+    if (!onlineUser) {
+        matchmakingMessage("Log in before searching for opponents.");
+        return;
+    }
+
+    if (!chess2CategoryLoaded) {
+        matchmakingMessage("Your account ratings are still loading.");
+        return;
+    }
+
+    if (matchmakingActive || onlineBusy) return;
+
+    const category = matchCategorySelect.value;
+    const timeIndex = Number(matchTimeSelect.value);
+
+    const time = CHESS2_MATCH_TYPES[category]?.times[timeIndex];
+
+    if (!time) return;
+
+    if (gameMode === "online" && onlineRoom) {
+        matchmakingMessage("Leave your current online game first.");
+        return;
+    }
+
+    onlineBusy = true;
+
+    activeRandomMatch = {
+        category,
+        time,
+        opponentRating: null,
+        resultRecorded: false,
+        roomId: null,
+        roomCode: null
+    };
+
+    matchmakingActive = true;
+    matchmakingStartedAt = Date.now();
+
+    document.getElementById("findRandomMatch").style.display = "none";
+    document.getElementById("cancelRandomMatch").style.display = "block";
+
+    matchmakingMessage("Entering matchmaking...");
+
+    try {
+        await createRandomMatchRoom();
+
+        // Check the queue immediately and then every 2 seconds.
+        await searchForRandomOpponent();
+
+        if (matchmakingActive) {
+            matchmakingInterval = setInterval(
+                searchForRandomOpponent,
+                2000
+            );
+        }
+
+    } catch (error) {
+        console.error("Could not start matchmaking:", error);
+
+        stopMatchmakingSearch();
+
+        matchmakingMessage(
+            "Could not enter matchmaking: " + error.message
+        );
+
+    } finally {
+        onlineBusy = false;
+    }
+}
+
+document.getElementById("findRandomMatch")
+    .addEventListener("click", startRandomMatchmaking);
+
+document.getElementById("cancelRandomMatch")
+    .addEventListener("click", cancelRandomMatch);
+
+/* -------------------- MATCH CLOCK -------------------- */
+
+const onlineClockDisplay = document.createElement("div");
+
+onlineClockDisplay.id = "chess2OnlineClock";
+
+onlineClockDisplay.innerHTML = `
+    <span id="onlineWhiteClock">White 1:00</span>
+    <span id="onlineBlackClock">Black 1:00</span>
+`;
+
+if (gameScreen) {
+    gameScreen.appendChild(onlineClockDisplay);
+}
+
+function stopMatchClock() {
+    if (onlineClockInterval !== null) {
+        clearInterval(onlineClockInterval);
+        onlineClockInterval = null;
+    }
+}
+
+function startMatchClock(room) {
+    stopMatchClock();
+
+    if (!activeRandomMatch) return;
+
+    onlineClockBase = activeRandomMatch.time.base;
+    onlineClockIncrement = activeRandomMatch.time.increment;
+
+    onlineClockState = room.clock_state
+        ? { ...room.clock_state }
+        : {
+            w: onlineClockBase,
+            b: onlineClockBase
+        };
+
+    onlineClockStartedAt =
+        room.turn_started_at || new Date().toISOString();
+
+    onlineClockDisplay.style.display = "flex";
+
+    updateMatchClockUI();
+
+    onlineClockInterval = setInterval(() => {
+        if (
+            gameOver ||
+            gameMode !== "online" ||
+            !activeRandomMatch
+        ) {
+            stopMatchClock();
+            return;
+        }
+
+        const elapsed = Math.max(
+            0,
+            (Date.now() - Date.parse(onlineClockStartedAt)) / 1000
+        );
+
+        const remaining = Math.max(
+            0,
+            onlineClockState[currentTurn] - elapsed
+        );
+
+        updateMatchClockUI();
+
+        if (remaining <= 0) {
+            stopMatchClock();
+
+            if (currentTurn === onlineColor) {
+                endGame(
+                    opponent(currentTurn),
+                    "You ran out of time."
+                );
+            } else {
+                endGame(
+                    onlineColor,
+                    "Your opponent ran out of time."
+                );
+            }
+        }
+    }, 200);
+}
+
+function updateMatchClockUI() {
+    const white = document.getElementById("onlineWhiteClock");
+    const black = document.getElementById("onlineBlackClock");
+
+    if (!white || !black || !activeRandomMatch) return;
+
+    const elapsed = onlineClockStartedAt
+        ? Math.max(
+            0,
+            (Date.now() - Date.parse(onlineClockStartedAt)) / 1000
+        )
+        : 0;
+
+    const whiteTime = Math.max(
+        0,
+        onlineClockState.w - (currentTurn === "w" ? elapsed : 0)
+    );
+
+    const blackTime = Math.max(
+        0,
+        onlineClockState.b - (currentTurn === "b" ? elapsed : 0)
+    );
+
+    white.textContent = `White ${formatClock(whiteTime)}`;
+    black.textContent = `Black ${formatClock(blackTime)}`;
+
+    white.classList.toggle(
+        "chess2-clock-active",
+        currentTurn === "w"
+    );
+
+    black.classList.toggle(
+        "chess2-clock-active",
+        currentTurn === "b"
+    );
+}
+
+/* -------------------- START HOST GAME AUTOMATICALLY -------------------- */
+
+const previousStartOnlineBoard = startOnlineBoard;
+
+startOnlineBoard = function(room, color) {
+    previousStartOnlineBoard(room, color);
+
+    if (activeRandomMatch) {
+        onlineClockBase = activeRandomMatch.time.base;
+        onlineClockIncrement = activeRandomMatch.time.increment;
+
+        onlineClockState = room.clock_state
+            ? { ...room.clock_state }
+            : {
+                w: onlineClockBase,
+                b: onlineClockBase
+            };
+
+        onlineClockStartedAt =
+            room.turn_started_at || new Date().toISOString();
+
+        startMatchClock(room);
+
+        stopMatchmakingSearch();
+
+        matchmakingMessage(
+            `Match found! ${activeRandomMatch.category} ` +
+            `(${activeRandomMatch.time.label}).`
+        );
+    }
+};
+
+/* -------------------- SYNCHRONISE MATCH CLOCKS -------------------- */
+
+const previousSyncOnlineRoom = syncOnlineRoom;
+
+syncOnlineRoom = async function() {
+    if (!activeRandomMatch || !onlineRoom || !onlineUser) {
+        return previousSyncOnlineRoom();
+    }
+
+    const now = Date.now();
+
+    const elapsed = onlineClockStartedAt
+        ? Math.max(
+            0,
+            (now - Date.parse(onlineClockStartedAt)) / 1000
+        )
+        : 0;
+
+    onlineClockState[currentTurn === "w" ? "b" : "w"] =
+        Math.max(
+            0,
+            onlineClockState[currentTurn === "w" ? "b" : "w"]
+        );
+
+    // The player who just moved receives their increment.
+    // The previous turn is recorded by the finishTurn wrapper below.
+
+    onlineClockStartedAt = new Date(now).toISOString();
+
+    try {
+        const { error } = await supabaseClient
+            .from("game_rooms")
+            .update({
+                board_state: board,
+                current_turn: currentTurn,
+                move_history: history,
+                updated_by: onlineUser.id,
+                status: gameOver ? "finished" : "playing",
+                clock_state: onlineClockState,
+                turn_started_at: onlineClockStartedAt
+            })
+            .eq("id", onlineRoom.id);
+
+        if (error) throw error;
+
+    } catch (error) {
+        console.error("Online clock synchronisation failed:", error);
+        onlineMessage("Could not synchronise the online clock.");
+    }
+};
+
+/* -------------------- ADD TIME AFTER EACH MOVE -------------------- */
+
+const previousMatchFinishTurn = finishTurn;
+
+finishTurn = function() {
+    const movingColor = currentTurn;
+
+    previousMatchFinishTurn();
+
+    if (
+        gameMode === "online" &&
+        activeRandomMatch &&
+        !gameOver
+    ) {
+        const elapsed = onlineClockStartedAt
+            ? Math.max(
+                0,
+                (Date.now() - Date.parse(onlineClockStartedAt)) / 1000
+            )
+            : 0;
+
+        onlineClockState[movingColor] = Math.max(
+            0,
+            onlineClockState[movingColor] - elapsed
+        ) + onlineClockIncrement;
+
+        onlineClockStartedAt = new Date().toISOString();
+
+        updateMatchClockUI();
+
+        syncOnlineRoom();
+    }
+};
+
+/* -------------------- RECEIVE OPPONENT'S CLOCK -------------------- */
+
+const previousMatchRoomListener = listenToOnlineRoom;
+
+listenToOnlineRoom = function() {
+    previousMatchRoomListener();
+
+    // The existing realtime subscription is preserved.
+};
+
+// Add a separate listener for authoritative room clock changes.
+let matchmakingClockChannel = null;
+
+function listenToMatchClock() {
+    if (!onlineRoom) return;
+
+    if (matchmakingClockChannel) {
+        supabaseClient.removeChannel(matchmakingClockChannel);
+    }
+
+    matchmakingClockChannel = supabaseClient
+        .channel("chess2-clock-" + onlineRoom.id)
+        .on(
+            "postgres_changes",
+            {
+                event: "UPDATE",
+                schema: "public",
+                table: "game_rooms",
+                filter: `id=eq.${onlineRoom.id}`
+            },
+            payload => {
+                const room = payload.new;
+
+                if (!room || room.updated_by === onlineUser?.id) {
+                    return;
+                }
+
+                if (room.clock_state) {
+                    onlineClockState = { ...room.clock_state };
+                }
+
+                if (room.turn_started_at) {
+                    onlineClockStartedAt = room.turn_started_at;
+                }
+
+                updateMatchClockUI();
+            }
+        )
+        .subscribe();
+}
+
+/* -------------------- CONNECT CLOCK LISTENER -------------------- */
+
+const previousMatchStartOnlineBoard = startOnlineBoard;
+
+startOnlineBoard = function(room, color) {
+    previousMatchStartOnlineBoard(room, color);
+
+    if (activeRandomMatch) {
+        listenToMatchClock();
+    }
+};
+
+/* -------------------- AUTOMATIC CATEGORY ELO RESULT -------------------- */
+
+const previousMatchEndGame = endGame;
+
+endGame = function(winner, reason) {
+    const isRandomRatedGame =
+        gameMode === "online" &&
+        activeRandomMatch &&
+        !activeRandomMatch.resultRecorded;
+
+    previousMatchEndGame(winner, reason);
+
+    if (!isRandomRatedGame) return;
+
+    activeRandomMatch.resultRecorded = true;
+
+    stopMatchClock();
+
+    onlineClockDisplay.style.display = "none";
+
+    const won = winner === onlineColor;
+
+    const opponentRating =
+        Number(activeRandomMatch.opponentRating) ||
+        getCategoryRating(activeRandomMatch.category);
+
+    updateCategoryRating(
+        activeRandomMatch.category,
+        won,
+        opponentRating
+    );
+
+    matchmakingMessage(
+        `${won ? "Victory!" : "Defeat."} ` +
+        `${activeRandomMatch.category} ELO: ` +
+        getCategoryRating(activeRandomMatch.category)
+    );
+
+    // Remove the completed matchmaking queue entry.
+    supabaseClient
+        .from("matchmaking_queue")
+        .delete()
+        .eq("user_id", onlineUser.id)
+        .then(({ error }) => {
+            if (error) console.error(error);
+        });
+};
+
+/* -------------------- CLEANUP WHEN LEAVING -------------------- */
+
+const previousLeaveOnlineRoom = leaveOnlineRoom;
+
+leaveOnlineRoom = function() {
+    stopMatchClock();
+    stopMatchmakingSearch();
+
+    if (matchmakingClockChannel) {
+        supabaseClient.removeChannel(matchmakingClockChannel);
+        matchmakingClockChannel = null;
+    }
+
+    onlineClockDisplay.style.display = "none";
+
+    previousLeaveOnlineRoom();
+
+    activeRandomMatch = null;
+};
+
+/* -------------------- RESTORE CATEGORY RATINGS -------------------- */
+
+(async function initialiseCategoryRatings() {
+    try {
+        const { data, error } =
+            await supabaseClient.auth.getSession();
+
+        if (error) throw error;
+
+        if (data.session?.user) {
+            await loadChess2Profile(data.session.user);
+        }
+
+    } catch (error) {
+        console.error("Category rating initialisation failed:", error);
+    }
+})();
+
+updateCategoryRatingUI();
+
+console.log(
+    "Chess2 Bullet, Blitz and Rapid matchmaking loaded."
+);
+/* CHESS2 MATCH CLOCK TURN CORRECTION */
+
+finishTurn = function() {
+    if (gameMode !== "online" || !activeRandomMatch) {
+        originalOnlineFinishTurn();
+        return;
+    }
+
+    const movingColor = currentTurn;
+
+    const elapsed = onlineClockStartedAt
+        ? Math.max(
+            0,
+            (Date.now() - Date.parse(onlineClockStartedAt)) / 1000
+        )
+        : 0;
+
+    originalOnlineFinishTurn();
+
+    if (gameOver) return;
+
+    onlineClockState[movingColor] = Math.max(
+        0,
+        onlineClockState[movingColor] - elapsed
+    ) + onlineClockIncrement;
+
+    onlineClockStartedAt = new Date().toISOString();
+
+    updateMatchClockUI();
+    syncOnlineRoom();
+};
