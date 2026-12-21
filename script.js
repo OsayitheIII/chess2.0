@@ -4,7 +4,7 @@
    SUPABASE CONNECTION
    ========================================================= */
 
-const SUPABASE_URL = "https://supabase.co";
+const SUPABASE_URL = "https://ejnpfsgvrymmgpzgjlnu.supabase.co";
 const SUPABASE_KEY = "sb_publishable_thjkBTqQbWJg4AkARb7H1g_s_GmwvlL";
 
 const supabaseClient = window.supabase.createClient(
