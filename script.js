@@ -3676,3 +3676,240 @@ if (homeButton) {
 }
 
 console.log("Chess2 online multiplayer system loaded.");
+
+/* =========================================================
+   CHESS2 — AUTOMATIC ACCOUNT DATA & ELO SAVING
+   Persistent ELO, wins, losses and games played
+   Saves automatically to Supabase user metadata
+   ========================================================= */
+
+let chess2Profile = {
+    elo: 1000,
+    wins: 0,
+    losses: 0,
+    gamesPlayed: 0
+};
+
+let chess2ProfileLoaded = false;
+let chess2ProfileSaving = false;
+let chess2SaveQueued = false;
+
+/* -------------------- LOAD ACCOUNT DATA -------------------- */
+
+async function loadChess2Profile(user) {
+    if (!user) {
+        chess2ProfileLoaded = false;
+        return;
+    }
+
+    try {
+        const metadata = user.user_metadata || {};
+
+        chess2Profile = {
+            elo: Number.isFinite(Number(metadata.chess2_elo))
+                ? Number(metadata.chess2_elo)
+                : 1000,
+
+            wins: Number.isFinite(Number(metadata.chess2_wins))
+                ? Number(metadata.chess2_wins)
+                : 0,
+
+            losses: Number.isFinite(Number(metadata.chess2_losses))
+                ? Number(metadata.chess2_losses)
+                : 0,
+
+            gamesPlayed: Number.isFinite(Number(metadata.chess2_games))
+                ? Number(metadata.chess2_games)
+                : 0
+        };
+
+        playerRating = chess2Profile.elo;
+        chess2ProfileLoaded = true;
+
+        updateChess2ProfileUI();
+
+        onlineMessage("Account statistics loaded successfully.");
+
+    } catch (error) {
+        console.error("Chess2 profile loading failed:", error);
+    }
+}
+
+/* -------------------- AUTOMATIC CLOUD SAVING -------------------- */
+
+async function saveChess2Profile() {
+    if (!onlineUser || !chess2ProfileLoaded) return;
+
+    if (chess2ProfileSaving) {
+        chess2SaveQueued = true;
+        return;
+    }
+
+    chess2ProfileSaving = true;
+
+    try {
+        do {
+            chess2SaveQueued = false;
+
+            const profileData = {
+                chess2_elo: chess2Profile.elo,
+                chess2_wins: chess2Profile.wins,
+                chess2_losses: chess2Profile.losses,
+                chess2_games: chess2Profile.gamesPlayed
+            };
+
+            const { data, error } =
+                await supabaseClient.auth.updateUser({
+                    data: profileData
+                });
+
+            if (error) throw error;
+
+            if (data.user) {
+                onlineUser = data.user;
+            }
+
+        } while (chess2SaveQueued);
+
+        onlineMessage("Account statistics automatically saved.");
+
+    } catch (error) {
+        console.error("Chess2 automatic save failed:", error);
+        onlineMessage("Automatic save failed. Check your connection.");
+    } finally {
+        chess2ProfileSaving = false;
+
+        if (chess2SaveQueued) {
+            saveChess2Profile();
+        }
+    }
+}
+
+/* -------------------- PROFILE DISPLAY -------------------- */
+
+const chess2ProfileDisplay = document.createElement("div");
+
+chess2ProfileDisplay.id = "chess2ProfileDisplay";
+
+chess2ProfileDisplay.style.cssText = `
+    display:none;
+    padding:15px;
+    margin-top:10px;
+    background:#302e2b;
+    border:1px solid #81b64c;
+    border-radius:12px;
+    color:white;
+    text-align:center;
+    line-height:1.8;
+`;
+
+chess2ProfileDisplay.innerHTML = `
+    <h3 style="color:#f0d58a;margin:0 0 8px">
+        ♛ Your Chess2 Profile
+    </h3>
+
+    <div id="chess2ProfileElo">ELO: 1000</div>
+    <div id="chess2ProfileWins">Wins: 0</div>
+    <div id="chess2ProfileLosses">Losses: 0</div>
+    <div id="chess2ProfileGames">Games played: 0</div>
+
+    <small style="color:#9bc66a">
+        Automatically saved to your account
+    </small>
+`;
+
+const onlineLoggedInArea =
+    document.getElementById("onlineLoggedIn");
+
+if (onlineLoggedInArea) {
+    onlineLoggedInArea.appendChild(chess2ProfileDisplay);
+}
+
+function updateChess2ProfileUI() {
+    document.getElementById("chess2ProfileElo").textContent =
+        `ELO: ${chess2Profile.elo}`;
+
+    document.getElementById("chess2ProfileWins").textContent =
+        `Wins: ${chess2Profile.wins}`;
+
+    document.getElementById("chess2ProfileLosses").textContent =
+        `Losses: ${chess2Profile.losses}`;
+
+    document.getElementById("chess2ProfileGames").textContent =
+        `Games played: ${chess2Profile.gamesPlayed}`;
+
+    chess2ProfileDisplay.style.display =
+        onlineUser ? "block" : "none";
+}
+
+/* -------------------- LOAD PROFILE ON LOGIN -------------------- */
+
+supabaseClient.auth.onAuthStateChange((event, session) => {
+    if (session?.user) {
+        loadChess2Profile(session.user);
+    } else {
+        chess2ProfileLoaded = false;
+
+        chess2ProfileDisplay.style.display = "none";
+
+        chess2Profile = {
+            elo: 1000,
+            wins: 0,
+            losses: 0,
+            gamesPlayed: 0
+        };
+    }
+});
+
+/* -------------------- AUTOMATIC GAME STATISTICS -------------------- */
+
+// Preserve the original ELO calculation.
+const chess2OriginalRatingUpdate = updatePlayerRating;
+
+updatePlayerRating = function(playerWon) {
+
+    // Keep the original rating calculation.
+    chess2OriginalRatingUpdate(playerWon);
+
+    // Update persistent account statistics.
+    chess2Profile.elo = playerRating;
+
+    chess2Profile.gamesPlayed++;
+
+    if (playerWon) {
+        chess2Profile.wins++;
+    } else {
+        chess2Profile.losses++;
+    }
+
+    updateChess2ProfileUI();
+
+    // Automatically save everything.
+    saveChess2Profile();
+};
+
+/* -------------------- INITIAL PROFILE RESTORE -------------------- */
+
+// Handles accounts already logged in when the game loads.
+(async function initialiseChess2Profile() {
+    try {
+        const { data, error } =
+            await supabaseClient.auth.getSession();
+
+        if (error) throw error;
+
+        if (data.session?.user) {
+            await loadChess2Profile(data.session.user);
+        }
+
+    } catch (error) {
+        console.error(
+            "Could not restore Chess2 account statistics:",
+            error
+        );
+    }
+})();
+
+console.log(
+    "Chess2 automatic account saving and persistent ELO loaded."
+);
