@@ -5083,4 +5083,18 @@ updateUI = function() {
 const patchedStartOnlineBoard = startOnlineBoard;
 startOnlineBoard = function(room, color) {
     // Random matchmaking
- 
+    const currentUsername =
+        onlineUser?.user_metadata?.username ||
+        onlineUser?.email?.split("@")[0] ||
+        (color === "w" ? "White" : "Black");
+
+    onlinePlayers = {
+        w: room?.white_username || (color === "w" ? currentUsername : "White"),
+        b: room?.black_username || (color === "b" ? currentUsername : "Black")
+    };
+
+    patchedStartOnlineBoard(room, color);
+    updateUI();
+};
+
+console.log("Chess2 online player usernames loaded."); 
