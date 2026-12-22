@@ -5083,3 +5083,4 @@ updateUI = function() {
 const patchedStartOnlineBoard = startOnlineBoard;
 startOnlineBoard = function(room, color) {
     // Random matchmaking
+ 
