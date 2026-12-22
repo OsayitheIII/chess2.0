@@ -5098,3 +5098,665 @@ startOnlineBoard = function(room, color) {
 };
 
 console.log("Chess2 online player usernames loaded."); 
+/* =========================================================
+   CHESS2 — REWARD SHOP
+   Self-contained addition: paste at the bottom of script.js
+   ========================================================= */
+
+(function initialiseChess2RewardShop() {
+    "use strict";
+
+    if (document.getElementById("chess2RewardShop")) return;
+
+    const STORAGE_KEY = "chess2_reward_shop_v1";
+
+    const themes = [
+        { id: "atlantic", name: "Atlantic", light: "#a9d9e8", dark: "#287c9b", piece: "#eafaff" },
+        { id: "dc", name: "DC", light: "#b9c8df", dark: "#263e70", piece: "#ffffff" },
+        { id: "gta6", name: "GTA6", light: "#f0a5a2", dark: "#9e354c", piece: "#fff0df" },
+        { id: "marvel", name: "Marvel", light: "#e8aaa5", dark: "#a72e32", piece: "#fff5e8" },
+        { id: "spongebob", name: "SpongeBob", light: "#f7e78b", dark: "#e2a72e", piece: "#fffbea" },
+        { id: "evil", name: "Evil", light: "#887a9c", dark: "#292036", piece: "#eee3ff" },
+        { id: "heavenly", name: "Heavenly", light: "#fff1c9", dark: "#b9a8e8", piece: "#ffffff" },
+        { id: "avengers", name: "Avengers", light: "#8db8d8", dark: "#244c78", piece: "#f3faff" },
+        { id: "modern", name: "Modern", light: "#eeeeee", dark: "#777777", piece: "#ffffff" },
+        { id: "sky", name: "Sky", light: "#b7e3ff", dark: "#428cc7", piece: "#ffffff" }
+    ];
+
+    const cosmetics = [
+        { id: "avatar_gold", name: "Golden Avatar", type: "Avatar", icon: "👑" },
+        { id: "avatar_dragon", name: "Dragon Avatar", type: "Avatar", icon: "🐉" },
+        { id: "avatar_knight", name: "Knight Avatar", type: "Avatar", icon: "⚔️" },
+        { id: "badge_champion", name: "Champion Badge", type: "Badge", icon: "🏆" },
+        { id: "badge_master", name: "Master Badge", type: "Badge", icon: "♛" },
+        { id: "frame_gold", name: "Golden Frame", type: "Frame", icon: "🟨" },
+        { id: "frame_fire", name: "Fire Frame", type: "Frame", icon: "🔥" },
+        { id: "colour_gold", name: "Gold Username", type: "Username Colour", icon: "🟡" },
+        { id: "colour_blue", name: "Electric Blue Username", type: "Username Colour", icon: "🔵" },
+        { id: "title_legend", name: "The Legend", type: "Title", icon: "⭐" },
+        { id: "title_chessmaster", name: "Chess Master", type: "Title", icon: "♟️" }
+    ];
+
+    const defaultData = {
+        unlocked: ["theme_modern"],
+        selectedTheme: "modern",
+        selectedCosmetics: {}
+    };
+
+    let shopData = loadData();
+    let activeCategory = "themes";
+    let previewTheme = "modern";
+
+    function loadData() {
+        try {
+            const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+
+            if (saved && typeof saved === "object") {
+                return {
+                    ...defaultData,
+                    ...saved,
+                    unlocked: Array.isArray(saved.unlocked)
+                        ? saved.unlocked
+                        : ["theme_modern"],
+                    selectedCosmetics: saved.selectedCosmetics || {}
+                };
+            }
+        } catch (error) {
+            console.warn("Chess2 shop data could not be loaded.", error);
+        }
+
+        return { ...defaultData };
+    }
+
+    function saveData() {
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(shopData));
+        } catch (error) {
+            console.warn("Chess2 shop data could not be saved.", error);
+        }
+    }
+
+    function isUnlocked(id) {
+        return shopData.unlocked.includes(id);
+    }
+
+    function getTheme(id) {
+        return themes.find(theme => theme.id === id) || themes[8];
+    }
+
+    /* -------------------- SHOP STYLES -------------------- */
+
+    const shopStyle = document.createElement("style");
+
+    shopStyle.id = "chess2RewardShopStyles";
+
+    shopStyle.textContent = `
+        #chess2RewardShop {
+            display: none;
+            box-sizing: border-box;
+            width: 100%;
+            min-height: 100vh;
+            padding: 22px 14px 40px;
+            flex-direction: column;
+            align-items: center;
+            gap: 18px;
+            background:
+                radial-gradient(circle at top, #283c55, #111820 65%);
+            color: #f5f5f5;
+            font-family: inherit;
+            overflow-y: auto;
+        }
+
+        #chess2RewardShop * {
+            box-sizing: border-box;
+        }
+
+        .c2-shop-inner {
+            width: min(100%, 950px);
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+        }
+
+        .c2-shop-heading {
+            text-align: center;
+        }
+
+        .c2-shop-heading h1 {
+            margin: 4px 0 7px;
+            font-size: clamp(27px, 5vw, 40px);
+        }
+
+        .c2-shop-heading p {
+            color: #b9c8d8;
+            margin: 0;
+        }
+
+        .c2-shop-back {
+            align-self: flex-start;
+        }
+
+        .c2-shop-tabs {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .c2-shop-tabs button,
+        .c2-shop-button {
+            border: 1px solid #53677d;
+            border-radius: 10px;
+            padding: 11px 15px;
+            background: #26394d;
+            color: white;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .c2-shop-tabs button.active {
+            background: #e0b85b;
+            border-color: #f4d58c;
+            color: #1b2028;
+        }
+
+        .c2-shop-preview {
+            background: #1c2a38;
+            border: 1px solid #465a70;
+            border-radius: 15px;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .c2-shop-preview h2 {
+            margin: 0;
+        }
+
+        .c2-preview-board {
+            width: min(100%, 290px);
+            aspect-ratio: 1;
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            border: 5px solid #17212b;
+            border-radius: 5px;
+            overflow: hidden;
+        }
+
+        .c2-preview-square {
+            display: grid;
+            place-items: center;
+            font-size: clamp(17px, 5vw, 29px);
+            user-select: none;
+        }
+
+        .c2-shop-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+            gap: 12px;
+        }
+
+        .c2-shop-item {
+            background: #1d2c3b;
+            border: 1px solid #40566b;
+            border-radius: 13px;
+            padding: 12px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            gap: 9px;
+            min-width: 0;
+        }
+
+        .c2-shop-swatch {
+            width: 100%;
+            aspect-ratio: 1.7;
+            border-radius: 9px;
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            overflow: hidden;
+            border: 2px solid #ffffff30;
+        }
+
+        .c2-shop-swatch span:nth-child(odd) {
+            background: var(--swatch-light);
+        }
+
+        .c2-shop-swatch span:nth-child(even) {
+            background: var(--swatch-dark);
+        }
+
+        .c2-shop-icon {
+            font-size: 42px;
+            min-height: 52px;
+            display: grid;
+            place-items: center;
+        }
+
+        .c2-shop-item h3 {
+            font-size: 16px;
+            margin: 0;
+        }
+
+        .c2-shop-item p {
+            font-size: 12px;
+            color: #b9c8d8;
+            margin: 0;
+        }
+
+        .c2-shop-item button {
+            width: 100%;
+            font-size: 12px;
+        }
+
+        .c2-shop-button.primary {
+            background: #e0b85b;
+            border-color: #f5d78d;
+            color: #20242a;
+        }
+
+        .c2-shop-button:disabled {
+            opacity: .65;
+            cursor: not-allowed;
+        }
+
+        .c2-shop-note {
+            color: #aebdca;
+            text-align: center;
+            font-size: 12px;
+            line-height: 1.5;
+        }
+
+        .c2-shop-status {
+            min-height: 20px;
+            text-align: center;
+            color: #f0d58a;
+            font-weight: 700;
+        }
+
+        @media (max-width: 430px) {
+            #chess2RewardShop {
+                padding: 15px 9px 30px;
+            }
+
+            .c2-shop-grid {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 8px;
+            }
+
+            .c2-shop-item {
+                padding: 9px;
+            }
+        }
+
+        /* Active board theme */
+        #board.chess2-themed-board .square.light {
+            background: var(--c2-light-square) !important;
+        }
+
+        #board.chess2-themed-board .square.dark {
+            background: var(--c2-dark-square) !important;
+        }
+
+        #board.chess2-themed-board .white-piece .piece {
+            color: var(--c2-piece-white) !important;
+        }
+
+        #board.chess2-themed-board .black-piece .piece {
+            color: var(--c2-piece-black) !important;
+        }
+    `;
+
+    document.head.appendChild(shopStyle);
+
+    /* -------------------- SHOP SCREEN -------------------- */
+
+    const shopScreen = document.createElement("section");
+
+    shopScreen.id = "chess2RewardShop";
+    shopScreen.className = "screen";
+
+    shopScreen.innerHTML = `
+        <div class="c2-shop-inner">
+
+            <button class="c2-shop-button c2-shop-back"
+                id="c2ShopBack">← Back to Home</button>
+
+            <div class="c2-shop-heading">
+                <h1>🛍️ Chess2 Reward Shop</h1>
+                <p>Customise your chess experience.</p>
+            </div>
+
+            <div class="c2-shop-tabs">
+                <button data-category="themes" class="active">🎨 Board Themes</button>
+                <button data-category="avatars">👤 Avatars</button>
+                <button data-category="badges">🏆 Badges</button>
+                <button data-category="frames">🖼️ Frames</button>
+                <button data-category="colours">🌈 Username Colours</button>
+                <button data-category="titles">⭐ Titles</button>
+            </div>
+
+            <div class="c2-shop-preview" id="c2ShopPreview"></div>
+
+            <div class="c2-shop-status" id="c2ShopStatus"></div>
+
+            <div class="c2-shop-grid" id="c2ShopGrid"></div>
+
+            <p class="c2-shop-note">
+                Rewarded adverts are not connected yet. Locked rewards
+                will show Coming Soon until the advert system is ready.
+                Shop selections are currently saved on this device.
+            </p>
+
+        </div>
+    `;
+
+    document.body.appendChild(shopScreen);
+
+    /* -------------------- HOME BUTTON -------------------- */
+
+    const shopHomeButton = document.createElement("button");
+
+    shopHomeButton.id = "chess2RewardShopButton";
+    shopHomeButton.type = "button";
+    shopHomeButton.textContent = "🛍️ Reward Shop";
+
+    shopHomeButton.style.cssText = `
+        display:block;
+        margin:12px auto;
+        padding:13px 22px;
+        border:1px solid #e8c66e;
+        border-radius:10px;
+        background:linear-gradient(135deg,#e8c66e,#b8862e);
+        color:#1b2028;
+        font-weight:800;
+        font-size:16px;
+        cursor:pointer;
+    `;
+
+    if (typeof homeScreen !== "undefined" && homeScreen) {
+        homeScreen.appendChild(shopHomeButton);
+    } else {
+        console.warn("Chess2 home screen was not found.");
+    }
+
+    /* -------------------- THEME APPLICATION -------------------- */
+
+    function applyTheme(id) {
+        const theme = getTheme(id);
+        const board = document.getElementById("board");
+
+        if (!board) return;
+
+        board.classList.add("chess2-themed-board");
+
+        board.style.setProperty("--c2-light-square", theme.light);
+        board.style.setProperty("--c2-dark-square", theme.dark);
+        board.style.setProperty("--c2-piece-white", theme.piece);
+        board.style.setProperty("--c2-piece-black", "#171923");
+
+        shopData.selectedTheme = theme.id;
+        saveData();
+    }
+
+    function previewBoardHTML(theme) {
+        const symbols = [
+            "♜", "♞", "♝", "♛", "♚", "♝", "♞", "♜",
+            "♟", "♟", "♟", "♟", "♟", "♟", "♟", "♟",
+            "", "", "", "", "", "", "", "",
+            "", "", "", "", "", "", "", "",
+            "", "", "", "", "", "", "", "",
+            "", "", "", "", "", "", "", "",
+            "♙", "♙", "♙", "♙", "♙", "♙", "♙", "♙",
+            "♖", "♘", "♗", "♕", "♔", "♗", "♘", "♖"
+        ];
+
+        return `
+            <div class="c2-preview-board">
+                ${symbols.map((symbol, index) => {
+                    const row = Math.floor(index / 8);
+                    const col = index % 8;
+                    const light = (row + col) % 2 === 0;
+
+                    return `
+                        <div class="c2-preview-square"
+                            style="
+                                background:${light ? theme.light : theme.dark};
+                                color:${row < 2 ? "#171923" : theme.piece};
+                            ">${symbol}</div>
+                    `;
+                }).join("")}
+            </div>
+        `;
+    }
+
+    /* -------------------- PREVIEW -------------------- */
+
+    function renderPreview() {
+        const container = document.getElementById("c2ShopPreview");
+        if (!container) return;
+
+        if (activeCategory === "themes") {
+            const theme = getTheme(previewTheme);
+            const unlocked = isUnlocked("theme_" + theme.id);
+            const selected = shopData.selectedTheme === theme.id;
+
+            container.innerHTML = `
+                <h2>${theme.name} Theme</h2>
+                ${previewBoardHTML(theme)}
+                <p>${unlocked ? "Unlocked" : "Previewing locked theme"}</p>
+                <button class="c2-shop-button primary"
+                    id="c2ShopUsePreview"
+                    ${!unlocked || selected ? "disabled" : ""}>
+                    ${selected ? "Currently Selected" : "Use This Theme"}
+                </button>
+            `;
+
+            const useButton = document.getElementById("c2ShopUsePreview");
+
+            if (useButton) {
+                useButton.addEventListener("click", () => {
+                    if (!isUnlocked("theme_" + theme.id)) return;
+
+                    applyTheme(theme.id);
+                    setStatus(theme.name + " theme selected!");
+                    render();
+                });
+            }
+
+        } else {
+            container.innerHTML = `
+                <h2>Profile Cosmetics</h2>
+                <p>Preview the available cosmetic rewards below.</p>
+                <div class="c2-shop-icon">♟️</div>
+                <p>Choose a cosmetic to see its details.</p>
+            `;
+        }
+    }
+
+    /* -------------------- STATUS -------------------- */
+
+    function setStatus(message) {
+        const status = document.getElementById("c2ShopStatus");
+        if (status) status.textContent = message;
+    }
+
+    /* -------------------- ITEM CARDS -------------------- */
+
+    function makeThemeCard(theme) {
+        const id = "theme_" + theme.id;
+        const unlocked = isUnlocked(id);
+        const selected = shopData.selectedTheme === theme.id;
+
+        const card = document.createElement("div");
+        card.className = "c2-shop-item";
+
+        card.innerHTML = `
+            <div class="c2-shop-swatch"
+                style="
+                    --swatch-light:${theme.light};
+                    --swatch-dark:${theme.dark};
+                ">
+                ${Array.from({ length: 8 }, () => "<span></span>").join("")}
+            </div>
+
+            <h3>${theme.name}</h3>
+
+            <p>${selected ? "Currently selected" : unlocked ? "Unlocked" : "Locked reward"}</p>
+
+            <button class="c2-shop-button"
+                data-preview="${theme.id}">
+                Preview
+            </button>
+
+            <button class="c2-shop-button ${unlocked ? "primary" : ""}"
+                data-use="${theme.id}"
+                ${!unlocked || selected ? "disabled" : ""}>
+                ${selected ? "Selected" : unlocked ? "Use Theme" : "Watch Ad to Unlock — Coming Soon"}
+            </button>
+        `;
+
+        card.querySelector("[data-preview]").addEventListener("click", () => {
+            previewTheme = theme.id;
+            renderPreview();
+            setStatus("Previewing " + theme.name + ".");
+        });
+
+        card.querySelector("[data-use]").addEventListener("click", () => {
+            if (!isUnlocked(id)) {
+                setStatus("Rewarded adverts are coming soon.");
+                return;
+            }
+
+            applyTheme(theme.id);
+            render();
+            setStatus(theme.name + " theme selected!");
+        });
+
+        return card;
+    }
+
+    function makeCosmeticCard(item) {
+        const unlocked = isUnlocked(item.id);
+
+        const card = document.createElement("div");
+        card.className = "c2-shop-item";
+
+        card.innerHTML = `
+            <div class="c2-shop-icon">${item.icon}</div>
+            <h3>${item.name}</h3>
+            <p>${item.type}</p>
+            <button class="c2-shop-button ${unlocked ? "primary" : ""}"
+                ${unlocked ? "" : "disabled"}>
+                ${unlocked ? "Unlocked" : "Watch Ad to Unlock — Coming Soon"}
+            </button>
+        `;
+
+        return card;
+    }
+
+    /* -------------------- CATEGORY RENDERING -------------------- */
+
+    function render() {
+        const grid = document.getElementById("c2ShopGrid");
+        if (!grid) return;
+
+        grid.innerHTML = "";
+
+        if (activeCategory === "themes") {
+            themes.forEach(theme => {
+                grid.appendChild(makeThemeCard(theme));
+            });
+        } else {
+            const categoryMap = {
+                avatars: "Avatar",
+                badges: "Badge",
+                frames: "Frame",
+                colours: "Username Colour",
+                titles: "Title"
+            };
+
+            const wantedType = categoryMap[activeCategory];
+
+            cosmetics
+                .filter(item => item.type === wantedType)
+                .forEach(item => {
+                    grid.appendChild(makeCosmeticCard(item));
+                });
+        }
+
+        document.querySelectorAll("#chess2RewardShop [data-category]")
+            .forEach(button => {
+                button.classList.toggle(
+                    "active",
+                    button.dataset.category === activeCategory
+                );
+            });
+
+        renderPreview();
+    }
+
+    /* -------------------- NAVIGATION -------------------- */
+
+    function openShop() {
+        [
+            homeScreen,
+            difficultyScreen,
+            gameScreen,
+            rulesScreen,
+            document.getElementById("puzzleMenuScreen"),
+            document.getElementById("puzzleGameScreen")
+        ].forEach(screen => {
+            if (!screen) return;
+
+            screen.classList.add("hidden");
+            screen.style.display = "none";
+        });
+
+        shopScreen.classList.remove("hidden");
+        shopScreen.style.display = "flex";
+
+        render();
+        setStatus("");
+    }
+
+    function closeShop() {
+        shopScreen.classList.add("hidden");
+        shopScreen.style.display = "none";
+
+        if (typeof showScreen === "function" && homeScreen) {
+            showScreen(homeScreen);
+        } else if (homeScreen) {
+            homeScreen.classList.remove("hidden");
+            homeScreen.style.display = "flex";
+        }
+    }
+
+    shopHomeButton.addEventListener("click", openShop);
+
+    document.getElementById("c2ShopBack")
+        .addEventListener("click", closeShop);
+
+    shopScreen.querySelectorAll("[data-category]")
+        .forEach(button => {
+            button.addEventListener("click", () => {
+                activeCategory = button.dataset.category;
+                render();
+                setStatus("");
+            });
+        });
+
+    /* -------------------- RESTORE SAVED THEME -------------------- */
+
+    if (isUnlocked("theme_" + shopData.selectedTheme)) {
+        applyTheme(shopData.selectedTheme);
+    } else {
+        shopData.selectedTheme = "modern";
+        applyTheme("modern");
+    }
+
+    console.log("Chess2 Reward Shop interface loaded.");
+})();
