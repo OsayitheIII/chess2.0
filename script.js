@@ -4466,6 +4466,7 @@ async function joinRandomMatch(queueEntry) {
                     black_rating: getCategoryRating(
                         activeRandomMatch.category
                     ),
+                    black_username: onlineUser.user_metadata?.username || onlineUser.email?.split("@")[0] || "Black",
                     updated_by: onlineUser.id
                 })
                 .eq("id", room.id)
@@ -5081,5 +5082,4 @@ updateUI = function() {
 
 const patchedStartOnlineBoard = startOnlineBoard;
 startOnlineBoard = function(room, color) {
-    // Random matchmaking already determines the colours: the queue creator
-    // is White and the player who claims the queue entry is Black.
+    // Random matchmaking
